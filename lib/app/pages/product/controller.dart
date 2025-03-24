@@ -322,7 +322,7 @@ class ProductPageController extends GetxController {
       if (transactionId.value != null) {
         deleteTransactionId(transactionId: transactionId.value!);
       }
-      Get.offAndToNamed(Routes.ONBOARDING);
+      Get.offAllNamed(Routes.ONBOARDING);
     }
   }
 
