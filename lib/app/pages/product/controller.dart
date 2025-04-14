@@ -14,6 +14,7 @@ import 'package:dimipay_kiosk/app/services/kiosk/service.dart';
 import 'package:dimipay_kiosk/app/services/timer/service.dart';
 import 'package:dimipay_kiosk/app/services/transaction/service.dart';
 import 'package:dimipay_kiosk/app/widgets/snackbar.dart';
+import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 
 enum FaceDetectionStatus { searching, detected, failed }
@@ -136,6 +137,7 @@ class ProductPageController extends GetxController {
         );
         faceDetectionStatus.value = FaceDetectionStatus.detected;
         user = detectedUser;
+        debugPrint(user?.toJson().toString());
         if (user!.paymentMethods.methods.isEmpty) {
           DPAlertModal.open('등록된 결제수단이 없습니다.');
           return;
