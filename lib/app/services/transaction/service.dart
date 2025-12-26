@@ -47,6 +47,7 @@ class TransactionService extends GetxController {
     required String otp,
     required String paymentMethodId,
     required List<Map<String, dynamic>> formattedProductList,
+    String? faceSignVersion,
   }) async {
     try {
       TransactionResult data = await repository.payFaceSign(
@@ -54,6 +55,7 @@ class TransactionService extends GetxController {
         otp: otp,
         paymentMethodId: paymentMethodId,
         formattedProductList: formattedProductList,
+        faceSignVersion: faceSignVersion,
       );
 
       return data;

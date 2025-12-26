@@ -8,6 +8,7 @@ class FaceSignService extends GetxController {
   final FaceSignRepository repository;
 
   Rx<String?> otp = Rx<String?>(null);
+  Rx<String?> faceSignVersion = Rx<String?>(null);
 
   FaceSignService({FaceSignRepository? repository})
       : repository = repository ?? FaceSignRepository();
@@ -16,6 +17,9 @@ class FaceSignService extends GetxController {
       {required Uint8List image, required String transactionId}) async {
     User data = await repository.getUserWithFaceSign(
         file: image, transactionId: transactionId);
+
+    // Store the face sign version for later use
+    faceSignVersion.value = data.faceSignVersion;
 
     return data;
   }
@@ -34,5 +38,6 @@ class FaceSignService extends GetxController {
 
   void resetOTP() {
     otp.value = null;
+    faceSignVersion.value = null;
   }
 }

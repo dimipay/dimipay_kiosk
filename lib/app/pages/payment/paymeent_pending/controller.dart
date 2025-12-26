@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:dimipay_kiosk/app/core/utils/errors.dart';
 import 'package:dimipay_kiosk/app/routes/routes.dart';
+import 'package:dimipay_kiosk/app/services/face_sign/service.dart';
 import 'package:dimipay_kiosk/app/services/kiosk/model.dart';
 import 'package:dimipay_kiosk/app/services/timer/service.dart';
 import 'package:dimipay_kiosk/app/services/transaction/model.dart';
@@ -12,6 +13,7 @@ enum PaymentType { qr, faceSign }
 
 class PaymentPendingPageController extends GetxController {
   TransactionService transactionService = TransactionService();
+  FaceSignService faceSignService = Get.find<FaceSignService>();
   TimerService timerService = Get.find<TimerService>();
   Timer? _paymentTimer;
 
@@ -103,7 +105,8 @@ class PaymentPendingPageController extends GetxController {
           transactionId: transactionId.value,
           otp: otp.value,
           paymentMethodId: paymentMethodId.value,
-          formattedProductList: _formatProductList());
+          formattedProductList: _formatProductList(),
+          faceSignVersion: faceSignService.faceSignVersion.value);
 
       if (result.status == 'CONFIRMED') {
         Get.offAndToNamed(Routes.PAYMENT_SUCCESS);

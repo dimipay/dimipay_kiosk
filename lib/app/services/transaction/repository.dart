@@ -70,8 +70,12 @@ class TransactionRepository {
     required List<Map<String, dynamic>> formattedProductList,
     required String paymentMethodId,
     required String otp,
+    String? faceSignVersion,
   }) async {
-    String url = '/kiosk/face-sign/payments/approve';
+    // Use v1 endpoint if faceSignVersion is 'v1', otherwise use v2
+    String url = faceSignVersion == 'v1'
+        ? '/kiosk/face-sign/payments/approve'
+        : '/kiosk/face-sign/v2/payments/approve/';
 
     try {
       DPHttpResponse response = await secureApi.post(
