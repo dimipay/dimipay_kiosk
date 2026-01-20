@@ -135,7 +135,7 @@ class ProductPageList extends GetView<ProductPageController> {
                 const Spacer(),
                 Text(
                   '${item.amount}개',
-                  style: textTheme.title.copyWith(
+                  style: textTheme.header2.copyWith(
                     color: colorTheme.grayscale700,
                     fontWeight: FontWeight.w500,
                   ),

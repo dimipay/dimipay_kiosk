@@ -8,15 +8,12 @@ class User {
   String name;
   String profileImage;
   PaymentMethods paymentMethods;
-  @JsonKey(includeFromJson: false, includeToJson: false)
-  String? faceSignVersion; // 'v1' or 'v2'
 
   User({
     required this.id,
     required this.name,
     required this.profileImage,
     required this.paymentMethods,
-    this.faceSignVersion,
   });
 
   factory User.fromJson(Map<String, dynamic> json) => _$UserFromJson(json);

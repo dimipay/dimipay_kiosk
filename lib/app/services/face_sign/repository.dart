@@ -19,49 +19,34 @@ class FaceSignRepository {
 
   Future<User> getUserWithFaceSign(
       {required Uint8List file, required String transactionId}) async {
-    // Try both endpoints simultaneously
-    final results = await Future.wait([
-      _tryFaceSignEndpoint("/kiosk/face-sign", file, transactionId, 'v1'),
-      _tryFaceSignEndpoint("/kiosk/face-sign/v2", file, transactionId, 'v2'),
-    ]);
+    String url = "/kiosk/face-sign";
 
-    // Find the first successful result
-    for (var result in results) {
-      if (result != null) {
-        return result;
-      }
-    }
-
-    // If both failed, throw an exception
-    throw NoMatchedUserException(message: "유저를 찾을 수 없습니다.");
-  }
-
-  Future<User?> _tryFaceSignEndpoint(
-      String url, Uint8List file, String transactionId, String version) async {
     try {
-      final response = await secureApi.post(
-        url,
-        data: FormData.fromMap({
-          'image': MultipartFile.fromBytes(
-            file,
-            filename: "image.jpeg",
-            contentType: MediaType('image', 'jpeg'),
+      final response = await secureApi.post(url,
+          data: FormData.fromMap(
+            {
+              'image': MultipartFile.fromBytes(
+                file,
+                filename: "image.jpeg",
+                contentType: MediaType('image', 'jpeg'),
+              ),
+            },
           ),
-        }),
-        options: Options(headers: {'Transaction-ID': transactionId}),
-      );
+          options: Options(headers: {'Transaction-ID': transactionId}));
 
-      if (response.data["foundUsers"] != null &&
-          response.data["foundUsers"].length > 0) {
-        final user = User.fromJson(response.data["foundUsers"][0]);
-        user.faceSignVersion = version;
-        log('Face sign successful with $url (version: $version)');
-        return user;
+      if (response.data["foundUsers"].length == 0) {
+        throw NoMatchedUserException(message: response.data['message']);
       }
-      return null;
-    } catch (e) {
-      log('Face sign failed with $url: $e');
-      return null;
+      return User.fromJson(response.data["foundUsers"][0]);
+    } on DioException catch (e) {
+      if (e.response?.data['code'] == 'ERR_NO_MATCHED_USER') {
+        throw NoMatchedUserException(message: e.response?.data['message']);
+      }
+      if (e.response?.data['code'] == 'ERR_NO_TRANSACTION_ID_FOUND') {
+        throw NoTransactionIdFoundException(
+            message: e.response?.data['message']);
+      }
+      throw UnknownException(message: e.response?.data['message']);
     }
   }
 

@@ -28,7 +28,6 @@ class JWTInterceptor extends Interceptor {
         httpResponse.code == 'ERR_TOKEN_ERROR' ||
         httpResponse.code == 'ERR_TOKEN_NOT_FOUND' ||
         httpResponse.code == 'ERR_UNAUTHENTICATED' ||
-        httpResponse.code == 'ERR_UNAUTHORIZED_EXCEPTION' ||
         httpResponse.code == 'ERR_WRONG_TOKEN_TYPE' ||
         err.type == DioExceptionType.connectionTimeout) {
       AuthService authService = Get.find<AuthService>();
