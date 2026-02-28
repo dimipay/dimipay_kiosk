@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
-import 'package:convert_native_img_stream/convert_native_img_stream.dart';
 import 'package:dimipay_kiosk/app/core/utils/errors.dart';
 import 'package:dimipay_kiosk/app/pages/payment/paymeent_pending/controller.dart';
 import 'package:dimipay_kiosk/app/pages/pin/controller.dart';
@@ -14,6 +13,7 @@ import 'package:dimipay_kiosk/app/services/kiosk/service.dart';
 import 'package:dimipay_kiosk/app/services/timer/service.dart';
 import 'package:dimipay_kiosk/app/services/transaction/service.dart';
 import 'package:dimipay_kiosk/app/widgets/snackbar.dart';
+import 'package:image/image.dart' as img;
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 
@@ -35,7 +35,6 @@ class ProductPageController extends GetxController {
       Rx<FaceDetectionStatus>(FaceDetectionStatus.searching);
 
   late CameraController _cameraController;
-  final ConvertNativeImgStream _convertNative = ConvertNativeImgStream();
   bool _isCameraInitialized = false;
 
   late Rx<Method?> selectedPaymentMethod = Rx<Method?>(null);
@@ -72,15 +71,22 @@ class ProductPageController extends GetxController {
           'No cameras found', 'No cameras available on this device');
     }
 
+    final CameraDescription selectedCamera = cameras.firstWhere(
+      (camera) => camera.lensDirection == CameraLensDirection.front,
+      orElse: () => cameras.first,
+    );
+
     _cameraController = CameraController(
-      cameras[1],
-      ResolutionPreset.low,
+      selectedCamera,
+      ResolutionPreset.max,
       enableAudio: false,
     );
 
     try {
       await _cameraController.initialize();
       await _cameraController.setFlashMode(FlashMode.off);
+      await _cameraController.setFocusMode(FocusMode.auto);
+      await _cameraController.setExposureMode(ExposureMode.auto);
       _isCameraInitialized = true;
     } on CameraException catch (e) {
       print('Error initializing camera: $e');
@@ -94,27 +100,165 @@ class ProductPageController extends GetxController {
           'Please initialize the camera before capturing an image');
     }
 
-    Completer<Uint8List> completer = Completer<Uint8List>();
+    // Give AF/AE a brief moment before capture to improve sharpness.
+    await _cameraController.setFocusMode(FocusMode.auto);
+    await _cameraController.setExposureMode(ExposureMode.auto);
+    await Future<void>.delayed(const Duration(milliseconds: 250));
 
-    await _cameraController.startImageStream((CameraImage cameraImage) async {
-      if (!completer.isCompleted) {
-        _cameraController.stopImageStream();
+    if (_cameraController.value.isStreamingImages) {
+      await _cameraController.stopImageStream();
+    }
 
+    final Completer<Uint8List> completer = Completer<Uint8List>();
+    int receivedFrameCount = 0;
+    bool captureStarted = false;
+
+    await _cameraController.startImageStream((CameraImage cameraImage) {
+      if (captureStarted || completer.isCompleted) {
+        return;
+      }
+
+      // Skip a couple of initial frames so auto focus/exposure can settle.
+      receivedFrameCount++;
+      if (receivedFrameCount < 3) {
+        return;
+      }
+      captureStarted = true;
+
+      () async {
         try {
-          final Uint8List? convertedImage =
-              await _convertNative.convertImgToBytes(
-            cameraImage.planes[0].bytes,
-            cameraImage.width,
-            cameraImage.height,
-          );
+          final Uint8List convertedImage = _cameraImageToJpeg(cameraImage);
           completer.complete(convertedImage);
         } catch (e) {
-          completer.completeError('Failed to convert image: $e');
+          completer.completeError(
+            CameraException(
+              'ImageCaptureFailed',
+              'Failed to capture image from stream: $e',
+            ),
+          );
+        } finally {
+          if (_cameraController.value.isStreamingImages) {
+            await _cameraController.stopImageStream();
+          }
         }
-      }
+      }();
     });
 
-    return completer.future;
+    return completer.future.timeout(
+      const Duration(seconds: 3),
+      onTimeout: () async {
+        if (_cameraController.value.isStreamingImages) {
+          await _cameraController.stopImageStream();
+        }
+        throw CameraException(
+          'ImageCaptureTimeout',
+          'Timed out while waiting for streamed frame',
+        );
+      },
+    );
+  }
+
+  Uint8List _cameraImageToJpeg(CameraImage cameraImage) {
+    final ImageFormatGroup format = cameraImage.format.group;
+
+    img.Image image;
+    if (format == ImageFormatGroup.yuv420) {
+      image = _convertYuv420ToImage(cameraImage);
+      // Previous pipeline rotated Android stream frames by 90 degrees.
+      image = img.copyRotate(image, angle: 90);
+    } else if (format == ImageFormatGroup.bgra8888) {
+      image = _convertBgra8888ToImage(cameraImage);
+    } else {
+      throw CameraException(
+        'UnsupportedImageFormat',
+        'Unsupported camera image format: $format',
+      );
+    }
+
+    return Uint8List.fromList(img.encodeJpg(image, quality: 95));
+  }
+
+  img.Image _convertBgra8888ToImage(CameraImage cameraImage) {
+    final int width = cameraImage.width;
+    final int height = cameraImage.height;
+    final Plane plane = cameraImage.planes.first;
+    final Uint8List bytes = plane.bytes;
+    final int bytesPerRow = plane.bytesPerRow;
+
+    final img.Image out = img.Image(width: width, height: height);
+    for (int y = 0; y < height; y++) {
+      final int rowOffset = y * bytesPerRow;
+      for (int x = 0; x < width; x++) {
+        final int i = rowOffset + (x * 4);
+        if (i + 3 >= bytes.length) continue;
+        final int b = bytes[i];
+        final int g = bytes[i + 1];
+        final int r = bytes[i + 2];
+        out.setPixelRgba(x, y, r, g, b, 255);
+      }
+    }
+    return out;
+  }
+
+  img.Image _convertYuv420ToImage(CameraImage cameraImage) {
+    final int width = cameraImage.width;
+    final int height = cameraImage.height;
+
+    final Plane yPlane = cameraImage.planes[0];
+    final Plane uPlane = cameraImage.planes[1];
+    final Plane vPlane = cameraImage.planes[2];
+
+    final Uint8List yBytes = yPlane.bytes;
+    final Uint8List uBytes = uPlane.bytes;
+    final Uint8List vBytes = vPlane.bytes;
+
+    final int yRowStride = yPlane.bytesPerRow;
+    final int uRowStride = uPlane.bytesPerRow;
+    final int vRowStride = vPlane.bytesPerRow;
+    final int uPixelStride = uPlane.bytesPerPixel ?? 1;
+    final int vPixelStride = vPlane.bytesPerPixel ?? 1;
+
+    final img.Image out = img.Image(width: width, height: height);
+
+    for (int y = 0; y < height; y++) {
+      final int yRowOffset = y * yRowStride;
+      final int uvRow = y >> 1;
+      final int uRowOffset = uvRow * uRowStride;
+      final int vRowOffset = uvRow * vRowStride;
+
+      for (int x = 0; x < width; x++) {
+        final int yIndex = yRowOffset + x;
+        if (yIndex >= yBytes.length) continue;
+
+        final int uvCol = x >> 1;
+        final int uIndex = uRowOffset + (uvCol * uPixelStride);
+        final int vIndex = vRowOffset + (uvCol * vPixelStride);
+        if (uIndex >= uBytes.length || vIndex >= vBytes.length) continue;
+
+        final int yValue = yBytes[yIndex];
+        final int uValue = uBytes[uIndex];
+        final int vValue = vBytes[vIndex];
+
+        final int c = yValue - 16;
+        final int d = uValue - 128;
+        final int e = vValue - 128;
+
+        int r = (298 * c + 409 * e + 128) >> 8;
+        int g = (298 * c - 100 * d - 208 * e + 128) >> 8;
+        int b = (298 * c + 516 * d + 128) >> 8;
+
+        if (r < 0) r = 0;
+        if (g < 0) g = 0;
+        if (b < 0) b = 0;
+        if (r > 255) r = 255;
+        if (g > 255) g = 255;
+        if (b > 255) b = 255;
+
+        out.setPixelRgba(x, y, r, g, b, 255);
+      }
+    }
+
+    return out;
   }
 
   void stopFaceDetection() {
@@ -145,8 +289,9 @@ class ProductPageController extends GetxController {
 
         if (user!.paymentMethods.mainPaymentMethodId != null) {
           try {
-            selectedPaymentMethod.value = user!.paymentMethods.methods.firstWhere(
-                  (method) => method.id == user!.paymentMethods.mainPaymentMethodId,
+            selectedPaymentMethod.value =
+                user!.paymentMethods.methods.firstWhere(
+              (method) => method.id == user!.paymentMethods.mainPaymentMethodId,
             );
           } catch (e) {
             selectedPaymentMethod.value = user!.paymentMethods.methods.first;
