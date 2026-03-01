@@ -45,6 +45,7 @@ class PinPageController extends GetxController {
   bool get backBtnEnabled => pin.isNotEmpty && pin.length < 4;
 
   bool get numpadEnabled => pin.length < 4;
+  final isFingerprintAuthenticating = false.obs;
 
   NusClient? _scannerClient;
   StreamSubscription<FingerprintFrame>? _frameSub;
@@ -68,6 +69,7 @@ class PinPageController extends GetxController {
   @override
   void onClose() {
     if (pinPageType == PinPageType.facesign) {
+      _clearFingerprintReadyUiState();
       _fingerprintFlowRetryTimer?.cancel();
       _captureRetryTimer?.cancel();
       unawaited(_disposeScanner(sendAbort: !_authCompleted));
@@ -165,20 +167,30 @@ class PinPageController extends GetxController {
         await _requestCaptureBestEffort();
         return;
       }
+      if (line.startsWith('FP_READY')) {
+        _showFingerprintReadyUi();
+        return;
+      }
       if (line == 'FP_SEC_REQUIRED') {
+        _clearFingerprintReadyUiState();
         // Security may complete asynchronously on iOS. Retry capture command.
         _scheduleCaptureRetry();
         return;
       }
-      if (line == 'FP_DONE') {
-        // After one capture cycle, request next capture until either
-        // fingerprint auth or pin auth finishes.
+      if (line.startsWith('FP_ERROR')) {
+        _clearFingerprintReadyUiState();
         await _requestCaptureBestEffort();
+        return;
+      }
+      if (line == 'FP_DONE') {
+        _showFingerprintReadyUi();
+        return;
       }
     });
 
     await _frameSub?.cancel();
     _frameSub = client.frameStream.listen((FingerprintFrame frame) {
+      _clearFingerprintReadyUiState();
       unawaited(_handleFingerprintFrame(frame));
     });
     _scannerReady = true;
@@ -230,10 +242,13 @@ class PinPageController extends GetxController {
       );
     } on NoMatchedFingerprintUserException {
       // Keep waiting for another finger capture.
+      _clearFingerprintReadyUiState();
       await _requestCaptureBestEffort();
     } on NoTransactionIdFoundException catch (e) {
+      _clearFingerprintReadyUiState();
       DPAlertModal.open(e.message);
     } on UnknownException catch (e) {
+      _clearFingerprintReadyUiState();
       DPAlertModal.open(e.message);
     } finally {
       _fingerprintLookupInProgress = false;
@@ -262,6 +277,7 @@ class PinPageController extends GetxController {
   }
 
   Future<void> _disposeScanner({bool sendAbort = false}) async {
+    _clearFingerprintReadyUiState();
     _captureRetryTimer?.cancel();
     _captureRetryTimer = null;
     if (sendAbort) {
@@ -297,5 +313,13 @@ class PinPageController extends GetxController {
     _captureRetryTimer = Timer(const Duration(milliseconds: 800), () async {
       await _requestCaptureBestEffort();
     });
+  }
+
+  void _showFingerprintReadyUi() {
+    isFingerprintAuthenticating.value = true;
+  }
+
+  void _clearFingerprintReadyUiState() {
+    isFingerprintAuthenticating.value = false;
   }
 }

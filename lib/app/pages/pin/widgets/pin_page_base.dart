@@ -42,17 +42,30 @@ class PinPageBase extends GetView<PinPageController> {
         child: Column(
           children: [
             const Spacer(),
-            Text(
-              headerText,
-              style: textTheme.title.copyWith(color: colorTheme.grayscale1000),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              subText,
-              style: textTheme.header2.copyWith(color: colorTheme.grayscale700),
-              textAlign: TextAlign.center,
-            ),
+            Obx(() {
+              final bool showFingerprintReady =
+                  controller.pinPageType == PinPageType.facesign &&
+                      controller.isFingerprintAuthenticating.value;
+              return Column(
+                children: [
+                  Text(
+                    showFingerprintReady ? '지문 인증중...' : headerText,
+                    style: textTheme.title
+                        .copyWith(color: colorTheme.grayscale1000),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    showFingerprintReady
+                        ? '센서에서 손가락을 때지 말아주세요.'
+                        : subText,
+                    style: textTheme.header2
+                        .copyWith(color: colorTheme.grayscale700),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              );
+            }),
             const SizedBox(height: 120),
             Obx(
               () => Row(

@@ -135,6 +135,28 @@ class PaymentSelectPage extends GetView<PaymentSelectPageController> {
                   ),
                 );
               }),
+              const SizedBox(height: 16),
+              Center(
+                child: DPGestureDetectorWithOpacityInteraction(
+                  onTap: () => Get.back(),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.arrow_back_ios_new_rounded,
+                        size: 20,
+                        color: colorTheme.grayscale600,
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        '이전 화면으로 돌아가기',
+                        style: textTheme.header2
+                            .copyWith(color: colorTheme.grayscale600),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
         ),

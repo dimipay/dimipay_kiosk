@@ -19,6 +19,7 @@ class PaymentPageController extends GetxController {
 
   final progress = 1.0.obs;
   final remainingTime = 30.obs;
+  final isFingerprintAuthenticating = false.obs;
   Timer? progressTimer;
   Timer? secondTimer;
 
@@ -35,6 +36,7 @@ class PaymentPageController extends GetxController {
   bool _qrInProgress = false;
   Timer? _fingerprintFlowRetryTimer;
   Timer? _captureRetryTimer;
+  bool _isCountdownPaused = false;
 
   @override
   void onInit() {
@@ -73,6 +75,9 @@ class PaymentPageController extends GetxController {
 
   void startTimers() {
     progressTimer = Timer.periodic(const Duration(milliseconds: 100), (timer) {
+      if (_isCountdownPaused) {
+        return;
+      }
       if (progress.value > 0) {
         progress.value = max(0, progress.value - 1 / 300);
       } else {
@@ -82,6 +87,9 @@ class PaymentPageController extends GetxController {
     });
 
     secondTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (_isCountdownPaused) {
+        return;
+      }
       timerService.stopTimer();
       if (remainingTime.value > 0) {
         remainingTime.value--;
@@ -123,17 +131,29 @@ class PaymentPageController extends GetxController {
         await _requestCaptureBestEffort();
         return;
       }
+      if (line.startsWith('FP_READY')) {
+        _showFingerprintReadyUi();
+        return;
+      }
       if (line == 'FP_SEC_REQUIRED') {
+        _clearFingerprintReadyUiState();
         _scheduleCaptureRetry();
         return;
       }
-      if (line == 'FP_DONE') {
+      if (line.startsWith('FP_ERROR')) {
+        _clearFingerprintReadyUiState();
         await _requestCaptureBestEffort();
+        return;
+      }
+      if (line == 'FP_DONE') {
+        _showFingerprintReadyUi();
+        return;
       }
     });
 
     await _frameSub?.cancel();
     _frameSub = client.frameStream.listen((FingerprintFrame frame) {
+      _clearFingerprintReadyUiState();
       unawaited(_handleFingerprintFrame(frame));
     });
 
@@ -190,15 +210,19 @@ class PaymentPageController extends GetxController {
       if (_flowCompleted) {
         return;
       }
+      _clearFingerprintReadyUiState();
       await _requestCaptureBestEffort();
     } on NoTransactionIdFoundException catch (e) {
       debugPrint('[FP][PAYMENT] transactionId error: ${e.message}');
+      _clearFingerprintReadyUiState();
       _scheduleFingerprintFlowRetry();
     } on UnknownException catch (e) {
       debugPrint('[FP][PAYMENT] unknown fingerprint error: ${e.message}');
+      _clearFingerprintReadyUiState();
       _scheduleFingerprintFlowRetry();
     } catch (e) {
       debugPrint('[FP][PAYMENT] unexpected fingerprint error: $e');
+      _clearFingerprintReadyUiState();
       _scheduleFingerprintFlowRetry();
     } finally {
       _fingerprintLookupInProgress = false;
@@ -226,6 +250,7 @@ class PaymentPageController extends GetxController {
   }
 
   Future<void> _disposeScanner({bool sendAbort = false}) async {
+    _clearFingerprintReadyUiState();
     _captureRetryTimer?.cancel();
     _captureRetryTimer = null;
     _fingerprintFlowRetryTimer?.cancel();
@@ -264,10 +289,21 @@ class PaymentPageController extends GetxController {
   }
 
   void _stopTimers() {
+    _clearFingerprintReadyUiState();
     progressTimer?.cancel();
     progressTimer = null;
     secondTimer?.cancel();
     secondTimer = null;
+  }
+
+  void _showFingerprintReadyUi() {
+    isFingerprintAuthenticating.value = true;
+    _isCountdownPaused = true;
+  }
+
+  void _clearFingerprintReadyUiState() {
+    _isCountdownPaused = false;
+    isFingerprintAuthenticating.value = false;
   }
 
   @override
