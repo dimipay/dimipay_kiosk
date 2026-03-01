@@ -3,8 +3,7 @@ import 'interceptors/jwt.dart';
 import 'interceptors/log.dart';
 
 class ProdApiProvider extends ApiProvider {
-  // final baseUrl = 'https://prod-next.dimipay.io';
-  final baseUrl = 'https://preview-dimipayv2-backend-sdw2mq-6zxbbp.dimipay.io';
+  final baseUrl = 'https://prod-next.dimipay.io';
 
   ProdApiProvider() {
     dio.options.baseUrl = baseUrl;
@@ -14,8 +13,7 @@ class ProdApiProvider extends ApiProvider {
 }
 
 class ProdSecureApiProvider extends SecureApiProvider {
-  // final baseUrl = 'https://prod-next.dimipay.io';
-  final baseUrl = 'https://preview-dimipayv2-backend-sdw2mq-6zxbbp.dimipay.io';
+  final baseUrl = 'https://prod-next.dimipay.io';
 
   ProdSecureApiProvider() {
     dio.options.baseUrl = baseUrl;
