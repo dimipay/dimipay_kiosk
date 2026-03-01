@@ -43,9 +43,11 @@ class PinPageBase extends GetView<PinPageController> {
           children: [
             const Spacer(),
             Obx(() {
+              final bool isFingerprintAuthenticating =
+                  controller.isFingerprintAuthenticating.value;
               final bool showFingerprintReady =
                   controller.pinPageType == PinPageType.facesign &&
-                      controller.isFingerprintAuthenticating.value;
+                      isFingerprintAuthenticating;
               return Column(
                 children: [
                   Text(
