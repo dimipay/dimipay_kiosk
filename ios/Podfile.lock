@@ -5,9 +5,12 @@ PODS:
     - Flutter
   - convert_native_img_stream (0.0.1):
     - Flutter
-  - fast_rsa (0.6.0):
+  - fast_rsa (0.7.0):
     - Flutter
   - Flutter (1.0.0)
+  - flutter_blue_plus_darwin (0.0.2):
+    - Flutter
+    - FlutterMacOS
   - flutter_secure_storage (6.0.0):
     - Flutter
   - path_provider_foundation (0.0.1):
@@ -20,6 +23,7 @@ DEPENDENCIES:
   - convert_native_img_stream (from `.symlinks/plugins/convert_native_img_stream/ios`)
   - fast_rsa (from `.symlinks/plugins/fast_rsa/ios`)
   - Flutter (from `Flutter`)
+  - flutter_blue_plus_darwin (from `.symlinks/plugins/flutter_blue_plus_darwin/darwin`)
   - flutter_secure_storage (from `.symlinks/plugins/flutter_secure_storage/ios`)
   - path_provider_foundation (from `.symlinks/plugins/path_provider_foundation/darwin`)
 
@@ -34,6 +38,8 @@ EXTERNAL SOURCES:
     :path: ".symlinks/plugins/fast_rsa/ios"
   Flutter:
     :path: Flutter
+  flutter_blue_plus_darwin:
+    :path: ".symlinks/plugins/flutter_blue_plus_darwin/darwin"
   flutter_secure_storage:
     :path: ".symlinks/plugins/flutter_secure_storage/ios"
   path_provider_foundation:
@@ -43,11 +49,12 @@ SPEC CHECKSUMS:
   audioplayers_darwin: ccf9c770ee768abb07e26d90af093f7bab1c12ab
   camera_avfoundation: 7262a4e34c2e028f6aa5fb523ae74c9b74d3bd76
   convert_native_img_stream: 394628bfc5e0c7fdfe95c827be25c97219ba42b6
-  fast_rsa: 918cc5144c1b46178e8ec61fe3f3523c1299c6cf
-  Flutter: e0871f40cf51350855a761d2e70bf5af5b9b5de7
+  fast_rsa: 973acbe4c2988f326cd0dd788677b08a1bab146c
+  Flutter: cabc95a1d2626b1b06e7179b784ebcf0c0cde467
+  flutter_blue_plus_darwin: 20a08bfeaa0f7804d524858d3d8744bcc1b6dbc3
   flutter_secure_storage: 1ed9476fba7e7a782b22888f956cce43e2c62f13
   path_provider_foundation: 080d55be775b7414fd5a5ef3ac137b97b097e564
 
-PODFILE CHECKSUM: 819463e6a0290f5a72f145ba7cde16e8b6ef0796
+PODFILE CHECKSUM: a57f30d18f102dd3ce366b1d62a55ecbef2158e5
 
 COCOAPODS: 1.16.2

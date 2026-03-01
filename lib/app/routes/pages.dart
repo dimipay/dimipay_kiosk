@@ -2,6 +2,8 @@ import 'package:dimipay_kiosk/app/core/middleware/login.dart';
 import 'package:dimipay_kiosk/app/pages/payment/paymeent_pending/binding.dart';
 import 'package:dimipay_kiosk/app/pages/payment/paymeent_pending/page.dart';
 import 'package:dimipay_kiosk/app/pages/payment/payment_failed/page.dart';
+import 'package:dimipay_kiosk/app/pages/payment/payment_select/binding.dart';
+import 'package:dimipay_kiosk/app/pages/payment/payment_select/page.dart';
 import 'package:dimipay_kiosk/app/pages/payment/payment_success/binding.dart';
 import 'package:dimipay_kiosk/app/pages/payment/payment_success/page.dart';
 import 'package:dimipay_kiosk/app/pages/test/page.dart';
@@ -50,6 +52,15 @@ class AppPages {
       name: Routes.PAYMENT,
       page: () => const PaymentPage(),
       binding: PaymentPageBinding(),
+      transition: Transition.cupertino,
+      middlewares: [
+        LoginMiddleware(),
+      ],
+    ),
+    GetPage(
+      name: Routes.PAYMENT_SELECT,
+      page: () => const PaymentSelectPage(),
+      binding: PaymentSelectPageBinding(),
       transition: Transition.cupertino,
       middlewares: [
         LoginMiddleware(),

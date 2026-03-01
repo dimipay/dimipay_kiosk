@@ -22,7 +22,18 @@ class JWTInterceptor extends Interceptor {
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) async {
-    DPHttpResponse httpResponse = err.response!.toDPHttpResponse();
+    final AuthService authService = Get.find<AuthService>();
+
+    if (_isUnauthorized(err)) {
+      await _handleLogout(authService);
+      return handler.next(err);
+    }
+
+    final Response? response = err.response;
+    if (response == null) {
+      return handler.next(err);
+    }
+    DPHttpResponse httpResponse = response.toDPHttpResponse();
 
     if (httpResponse.code == 'ERR_TOKEN_EXPIRED' ||
         httpResponse.code == 'ERR_TOKEN_ERROR' ||
@@ -30,8 +41,6 @@ class JWTInterceptor extends Interceptor {
         httpResponse.code == 'ERR_UNAUTHENTICATED' ||
         httpResponse.code == 'ERR_WRONG_TOKEN_TYPE' ||
         err.type == DioExceptionType.connectionTimeout) {
-      AuthService authService = Get.find<AuthService>();
-
       if (err.requestOptions.path == '/kiosk/auth/refresh') {
         return handler.next(err);
       }
@@ -50,6 +59,27 @@ class JWTInterceptor extends Interceptor {
     }
 
     return handler.next(err);
+  }
+
+  bool _isUnauthorized(DioException err) {
+    final Response? response = err.response;
+    if (response == null) return false;
+
+    final int? statusCode = response.statusCode;
+    final dynamic body = response.data;
+    final String? code = body is Map ? body['code']?.toString() : null;
+    final String? message = body is Map ? body['message']?.toString() : null;
+
+    if (code == 'ERR_UNAUTHORIZED') {
+      return true;
+    }
+
+    if (statusCode == 401 &&
+        (message?.toLowerCase().contains('unauthorized') ?? false)) {
+      return true;
+    }
+
+    return false;
   }
 
   Future<void> _handleLogout(AuthService authService) async {

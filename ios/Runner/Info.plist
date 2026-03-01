@@ -29,7 +29,11 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-    <string>이 앱은 얼굴 인식 기능을 위해 카메라를 사용합니다.</string>
+	    <string>이 앱은 얼굴 인식 기능을 위해 카메라를 사용합니다.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>이 앱은 지문 센서 연결을 위해 블루투스를 사용합니다.</string>
+	<key>NSBluetoothPeripheralUsageDescription</key>
+	<string>이 앱은 지문 센서 연결을 위해 블루투스를 사용합니다.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>

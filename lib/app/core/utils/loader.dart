@@ -1,9 +1,12 @@
 import 'package:dimipay_kiosk/app/provider/api.dart';
 import 'package:dimipay_kiosk/app/provider/api_interface.dart';
 import 'package:dimipay_kiosk/app/services/auth/service.dart';
+import 'package:dimipay_kiosk/app/services/fingerprint/service.dart';
+import 'package:dimipay_kiosk/app/services/fingerprint/scanner/connection_service.dart';
 import 'package:dimipay_kiosk/app/services/theme/service.dart';
 import 'package:dimipay_kiosk/app/services/timer/service.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:get/get.dart';
@@ -24,10 +27,19 @@ class AppLoader {
     await dotenv.load(fileName: "env/.env", isOptional: true);
 
     await Hive.initFlutter();
+    final bool enableVerboseBleLog =
+        (dotenv.env['FBP_VERBOSE_LOG'] ?? '').toLowerCase() == 'true';
+    await FlutterBluePlus.setLogLevel(
+      enableVerboseBleLog ? LogLevel.verbose : LogLevel.warning,
+      color: false,
+    );
+    await FlutterBluePlus.setOptions(showPowerAlert: true);
 
     Get.lazyPut<SecureApiProvider>(() => ProdSecureApiProvider());
     await Get.putAsync(AuthService().init);
+    Get.put(FingerprintService(), permanent: true);
     await Get.putAsync(ThemeService().init);
+    await Get.putAsync(FingerprintScannerConnectionService().init);
 
     Get.put(TimerService());
 
