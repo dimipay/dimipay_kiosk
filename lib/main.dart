@@ -1,5 +1,6 @@
 import 'package:dimipay_kiosk/app/core/theme/dark.dart';
 import 'package:dimipay_kiosk/app/core/theme/light.dart';
+import 'package:dimipay_kiosk/app/core/utils/ios_console_logger.dart';
 import 'package:dimipay_kiosk/app/services/theme/service.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -44,6 +45,7 @@ void main() {
   }, (error, stackTrace) {
     debugPrint('Error: $error');
     debugPrint('Stack trace: $stackTrace');
+    IosConsoleLogger.error('APP', error, stackTrace, message: 'runZonedGuarded');
   }, zoneSpecification: ZoneSpecification(
     print: (Zone self, ZoneDelegate parent, Zone zone, String line) {
       parent.print(zone, line);

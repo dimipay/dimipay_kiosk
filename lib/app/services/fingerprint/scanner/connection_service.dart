@@ -1,7 +1,7 @@
 import 'dart:async';
 
+import 'package:dimipay_kiosk/app/core/utils/ios_console_logger.dart';
 import 'package:dimipay_kiosk/app/services/fingerprint/scanner/nus_client.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:get/get.dart';
@@ -26,6 +26,10 @@ class FingerprintScannerDiscoveredDevice {
 
 class FingerprintScannerConnectionService extends GetxService {
   static const String sensorNamePrefix = 'FP_SENSOR';
+  static const String _logTag = 'FP_CONN';
+  static const Duration _connectAttemptCooldown = Duration(seconds: 2);
+  static final Map<String, DateTime> _recentConnectAttempts =
+      <String, DateTime>{};
   static const String _storageRemoteIdKey = 'fingerprintScannerRemoteId';
   static const String _storageNameKey = 'fingerprintScannerName';
 
@@ -66,6 +70,10 @@ class FingerprintScannerConnectionService extends GetxService {
   Future<FingerprintScannerConnectionService> init() async {
     preferredRemoteId.value = await _storage.read(key: _storageRemoteIdKey);
     preferredName.value = await _storage.read(key: _storageNameKey);
+    IosConsoleLogger.info(
+      _logTag,
+      'init preferredRemoteId=${preferredRemoteId.value} preferredName=${preferredName.value}',
+    );
 
     if (hasPreferredDevice) {
       _scheduleReconnect();
@@ -79,6 +87,7 @@ class FingerprintScannerConnectionService extends GetxService {
       return true;
     }
     if (!hasPreferredDevice) {
+      IosConsoleLogger.warn(_logTag, 'ensureConnected failed: no preferred device');
       return false;
     }
     return connectToPreferred();
@@ -91,9 +100,14 @@ class FingerprintScannerConnectionService extends GetxService {
   }) async {
     final bool hadReconnectTimer = _reconnectTimer != null;
     _stopReconnect();
+    IosConsoleLogger.info(_logTag, 'scanSensors start timeout=${timeout.inSeconds}s');
     try {
       BluetoothAdapterState adapterState = await _ensureAdapterReady();
       if (adapterState != BluetoothAdapterState.on) {
+        IosConsoleLogger.warn(
+          _logTag,
+          'scanSensors adapter not ready state=$adapterState',
+        );
         throw StateError(_adapterStateToError(adapterState));
       }
 
@@ -127,6 +141,12 @@ class FingerprintScannerConnectionService extends GetxService {
           }
         }
       }, onError: (Object error, StackTrace stackTrace) {
+        IosConsoleLogger.error(
+          _logTag,
+          error,
+          stackTrace,
+          message: 'scanSensors onScanResults stream error',
+        );
         scanError ??= error;
       });
 
@@ -154,10 +174,24 @@ class FingerprintScannerConnectionService extends GetxService {
         }
       }
       if (scanError != null) {
+        IosConsoleLogger.warn(_logTag, 'scanSensors failed: stream error=$scanError');
         throw scanError!;
       }
-
-      return _sortedDiscoveredDevices(foundById);
+      final List<FingerprintScannerDiscoveredDevice> discovered =
+          _sortedDiscoveredDevices(foundById);
+      IosConsoleLogger.info(
+        _logTag,
+        'scanSensors done found=${discovered.length}',
+      );
+      return discovered;
+    } catch (error, stackTrace) {
+      IosConsoleLogger.error(
+        _logTag,
+        error,
+        stackTrace,
+        message: 'scanSensors failed',
+      );
+      rethrow;
     } finally {
       if (hadReconnectTimer && !isConnected) {
         _scheduleReconnect();
@@ -180,8 +214,13 @@ class FingerprintScannerConnectionService extends GetxService {
     if (state == BluetoothAdapterState.off && GetPlatform.isAndroid) {
       try {
         await FlutterBluePlus.turnOn(timeout: 10);
-      } catch (_) {
-        // ignore and validate below
+      } catch (error, stackTrace) {
+        IosConsoleLogger.error(
+          _logTag,
+          error,
+          stackTrace,
+          message: 'turnOn failed on Android path',
+        );
       }
       state = await _currentAdapterState();
     }
@@ -195,7 +234,13 @@ class FingerprintScannerConnectionService extends GetxService {
                 s != BluetoothAdapterState.turningOn)
             .first
             .timeout(const Duration(seconds: 8));
-      } catch (_) {
+      } catch (error, stackTrace) {
+        IosConsoleLogger.error(
+          _logTag,
+          error,
+          stackTrace,
+          message: 'adapterState stream wait failed',
+        );
         state = await _currentAdapterState();
       }
     }
@@ -207,7 +252,13 @@ class FingerprintScannerConnectionService extends GetxService {
     try {
       return await FlutterBluePlus.adapterState.first
           .timeout(const Duration(seconds: 2));
-    } catch (_) {
+    } catch (error, stackTrace) {
+      IosConsoleLogger.error(
+        _logTag,
+        error,
+        stackTrace,
+        message: '_currentAdapterState timeout/failure; using adapterStateNow',
+      );
       return FlutterBluePlus.adapterStateNow;
     }
   }
@@ -236,8 +287,9 @@ class FingerprintScannerConnectionService extends GetxService {
 
     final bool idle = await _waitForIdle(timeout: const Duration(seconds: 20));
     if (!idle) {
-      debugPrint(
-        '[FP] connectToDiscoveredDevice timed out waiting for previous connect to finish',
+      IosConsoleLogger.warn(
+        _logTag,
+        'connectToDiscoveredDevice timeout waiting previous connect (remoteId=${discovered.remoteId})',
       );
       return false;
     }
@@ -285,10 +337,18 @@ class FingerprintScannerConnectionService extends GetxService {
         nameHint: nameHint,
       );
     } catch (_) {
+      IosConsoleLogger.warn(
+        _logTag,
+        'connectToPreferred scan failed remoteId=$remoteId nameHint=$nameHint',
+      );
       discovered = null;
     }
 
     if (discovered == null) {
+      IosConsoleLogger.warn(
+        _logTag,
+        'connectToPreferred no matching device remoteId=$remoteId nameHint=$nameHint',
+      );
       connectionStatus.value = FingerprintScannerConnectionStatus.disconnected;
       _scheduleReconnect();
       return false;
@@ -325,13 +385,29 @@ class FingerprintScannerConnectionService extends GetxService {
     required bool rememberSelection,
     String? deviceName,
   }) async {
+    final String remoteId = device.remoteId.str;
     if (_connecting || _closing) {
+      IosConsoleLogger.warn(
+        _logTag,
+        '_connectDevice skipped connecting=$_connecting closing=$_closing remoteId=$remoteId',
+      );
+      return false;
+    }
+    if (_isDuplicateConnectAttempt(remoteId)) {
+      IosConsoleLogger.warn(
+        _logTag,
+        '_connectDevice throttled duplicate connect attempt remoteId=$remoteId',
+      );
       return false;
     }
 
     _connecting = true;
     connectionStatus.value = FingerprintScannerConnectionStatus.connecting;
     _stopReconnect();
+    IosConsoleLogger.info(
+      _logTag,
+      '_connectDevice start remoteId=$remoteId name=$deviceName rememberSelection=$rememberSelection',
+    );
 
     await _teardownCurrentClient();
 
@@ -341,7 +417,7 @@ class FingerprintScannerConnectionService extends GetxService {
 
       _client = newClient;
       _device = device;
-      connectedRemoteId.value = device.remoteId.str;
+      connectedRemoteId.value = remoteId;
       connectedName.value =
           _resolveDeviceName(device, fallbackName: deviceName);
       connectionStatus.value = FingerprintScannerConnectionStatus.connected;
@@ -350,16 +426,22 @@ class FingerprintScannerConnectionService extends GetxService {
 
       if (rememberSelection) {
         await _savePreferredDevice(
-          remoteId: device.remoteId.str,
+          remoteId: remoteId,
           name: connectedName.value,
         );
       }
+      IosConsoleLogger.info(
+        _logTag,
+        '_connectDevice success remoteId=$remoteId',
+      );
       return true;
     } catch (error, stackTrace) {
-      debugPrint(
-        '[FP] Failed to connect device ${device.remoteId.str}: $error',
+      IosConsoleLogger.error(
+        _logTag,
+        error,
+        stackTrace,
+        message: 'Failed to connect device $remoteId',
       );
-      debugPrintStack(stackTrace: stackTrace);
       await newClient.close();
       _setDisconnectedState();
       _scheduleReconnect();
@@ -395,9 +477,20 @@ class FingerprintScannerConnectionService extends GetxService {
         return;
       }
       if (state == BluetoothConnectionState.disconnected) {
+        IosConsoleLogger.warn(
+          _logTag,
+          'device disconnected remoteId=${device.remoteId.str}',
+        );
         _setDisconnectedState();
         _scheduleReconnect();
       }
+    }, onError: (Object error, StackTrace stackTrace) {
+      IosConsoleLogger.error(
+        _logTag,
+        error,
+        stackTrace,
+        message: 'connectionState stream error remoteId=${device.remoteId.str}',
+      );
     });
   }
 
@@ -412,8 +505,13 @@ class FingerprintScannerConnectionService extends GetxService {
     if (old != null) {
       try {
         await old.close();
-      } catch (_) {
-        // ignore
+      } catch (error, stackTrace) {
+        IosConsoleLogger.error(
+          _logTag,
+          error,
+          stackTrace,
+          message: '_teardownCurrentClient old client close failed',
+        );
       }
     }
   }
@@ -470,6 +568,7 @@ class FingerprintScannerConnectionService extends GetxService {
     if (_closing || !hasPreferredDevice || _reconnectTimer != null) {
       return;
     }
+    IosConsoleLogger.info(_logTag, 'schedule reconnect timer every 5s');
     _reconnectTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (_closing || _connecting || isConnected) {
         return;
@@ -491,5 +590,18 @@ class FingerprintScannerConnectionService extends GetxService {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
     return !_connecting;
+  }
+
+  bool _isDuplicateConnectAttempt(String remoteId) {
+    final DateTime now = DateTime.now();
+    _recentConnectAttempts.removeWhere(
+      (_, DateTime ts) => now.difference(ts) > _connectAttemptCooldown,
+    );
+    final DateTime? last = _recentConnectAttempts[remoteId];
+    if (last != null && now.difference(last) <= _connectAttemptCooldown) {
+      return true;
+    }
+    _recentConnectAttempts[remoteId] = now;
+    return false;
   }
 }
