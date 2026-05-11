@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:dimipay_kiosk/app/services/fingerprint/model.dart';
+import 'package:dimipay_kiosk/app/services/fingerprint/png_encoder.dart';
 import 'package:dimipay_kiosk/app/services/fingerprint/repository.dart';
 import 'package:dimipay_kiosk/app/services/transaction/model.dart';
 import 'package:get/get.dart';
@@ -16,8 +17,8 @@ class FingerprintService extends GetxController {
   Future<FingerprintMatchData> getUserWithFingerprint({
     required Uint8List image,
     required String transactionId,
-    int width = 160,
-    int height = 160,
+    int width = FingerprintPngEncoder.defaultWidth,
+    int height = FingerprintPngEncoder.defaultHeight,
   }) async {
     final FingerprintMatchData data = await repository.getUserWithFingerprint(
       image: image,

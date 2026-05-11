@@ -27,7 +27,7 @@ class FingerprintRepository {
     try {
       final Uint8List pngBytes = FingerprintPngEncoder.isPng(image)
           ? image
-          : FingerprintPngEncoder.encodePacked4bppToPng(
+          : FingerprintPngEncoder.encodePacked1bppToPng(
               image,
               width: width,
               height: height,

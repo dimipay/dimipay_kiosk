@@ -33,6 +33,12 @@ class OnboardPageController extends GetxController {
   }
 
   @override
+  void onReady() {
+    super.onReady();
+    fingerprintScannerService.startBackgroundReconnect();
+  }
+
+  @override
   void onClose() {
     _healthCheckTimer?.cancel();
     super.onClose();

@@ -17,6 +17,9 @@ class PaymentSelectPageController extends GetxController {
       <FingerprintPaymentMethod>[].obs;
   final Rx<FingerprintPaymentMethod?> selectedPaymentMethod =
       Rx<FingerprintPaymentMethod?>(null);
+  final RxInt selectedPaymentMethodIndex = (-1).obs;
+  String? fallbackRoute;
+  Map<String, dynamic>? fallbackArguments;
 
   @override
   void onInit() {
@@ -32,6 +35,14 @@ class PaymentSelectPageController extends GetxController {
     paymentType.value = args['type'] ?? PaymentType.fingerprint;
     transactionId.value = args['transactionId'] ?? '';
     otp.value = args['otp'] ?? '';
+    final dynamic rawFallbackRoute = args['fallbackRoute'];
+    if (rawFallbackRoute is String && rawFallbackRoute.isNotEmpty) {
+      fallbackRoute = rawFallbackRoute;
+    }
+    final dynamic rawFallbackArguments = args['fallbackArguments'];
+    if (rawFallbackArguments is Map) {
+      fallbackArguments = Map<String, dynamic>.from(rawFallbackArguments);
+    }
 
     final dynamic rawProductItems = args['productItems'];
     if (rawProductItems is List<ProductItem>) {
@@ -49,18 +60,19 @@ class PaymentSelectPageController extends GetxController {
         args['paymentMethods'] ?? args['payment_method'];
     paymentMethods.assignAll(_parsePaymentMethods(rawPaymentMethods));
 
-    final String? initialPaymentMethodId = args['paymentMethodId'];
+    final String? initialPaymentMethodId = args['paymentMethodId']?.toString();
     if (initialPaymentMethodId != null && initialPaymentMethodId.isNotEmpty) {
-      for (final method in paymentMethods) {
-        if (method.id == initialPaymentMethodId) {
-          selectedPaymentMethod.value = method;
-          break;
-        }
+      final int initialIndex = paymentMethods.indexWhere(
+        (method) => method.id == initialPaymentMethodId,
+      );
+      if (initialIndex != -1) {
+        _setSelectedPaymentMethodIndex(initialIndex);
       }
     }
 
-    selectedPaymentMethod.value ??=
-        paymentMethods.isNotEmpty ? paymentMethods.first : null;
+    if (selectedPaymentMethod.value == null && paymentMethods.isNotEmpty) {
+      _setSelectedPaymentMethodIndex(0);
+    }
   }
 
   @override
@@ -106,9 +118,60 @@ class PaymentSelectPageController extends GetxController {
     return <FingerprintPaymentMethod>[];
   }
 
-  void selectPaymentMethod(FingerprintPaymentMethod method) {
-    selectedPaymentMethod.value = method;
+  FingerprintPaymentMethod? get currentSelectedPaymentMethod {
+    final int index = selectedPaymentMethodIndex.value;
+    if (index >= 0 && index < paymentMethods.length) {
+      return paymentMethods[index];
+    }
+    return selectedPaymentMethod.value;
+  }
+
+  void _setSelectedPaymentMethodIndex(int index) {
+    if (index < 0 || index >= paymentMethods.length) {
+      selectedPaymentMethodIndex.value = -1;
+      selectedPaymentMethod.value = null;
+      return;
+    }
+
+    selectedPaymentMethodIndex.value = index;
+    selectedPaymentMethod.value = paymentMethods[index];
+  }
+
+  void selectPaymentMethodAt(int index) {
+    _setSelectedPaymentMethodIndex(index);
     timerService.resetTimer();
+  }
+
+  void selectPaymentMethod(FingerprintPaymentMethod method) {
+    final int index = paymentMethods.indexWhere(
+      (item) =>
+          identical(item, method) ||
+          (item.id == method.id &&
+              item.sequence == method.sequence &&
+              item.preview == method.preview),
+    );
+    if (index != -1) {
+      _setSelectedPaymentMethodIndex(index);
+    } else {
+      selectedPaymentMethodIndex.value = -1;
+      selectedPaymentMethod.value = method;
+    }
+    timerService.resetTimer();
+  }
+
+  void goBack() {
+    if (fallbackRoute != null) {
+      Get.offNamed(fallbackRoute!, arguments: fallbackArguments);
+      return;
+    }
+
+    final bool canPop = Get.key.currentState?.canPop() ?? false;
+    if (canPop) {
+      Get.back();
+      return;
+    }
+
+    Get.offAllNamed(Routes.PRODUCT);
   }
 
   Future<void> submitPayment() async {
@@ -127,7 +190,7 @@ class PaymentSelectPageController extends GetxController {
       return;
     }
 
-    final FingerprintPaymentMethod? selected = selectedPaymentMethod.value;
+    final FingerprintPaymentMethod? selected = currentSelectedPaymentMethod;
     if (selected == null) {
       DPAlertModal.open('결제 수단을 선택해주세요.');
       return;

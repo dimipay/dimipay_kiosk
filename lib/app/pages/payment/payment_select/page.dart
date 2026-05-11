@@ -50,74 +50,87 @@ class PaymentSelectPage extends GetView<PaymentSelectPageController> {
                     separatorBuilder: (_, __) => const SizedBox(height: 12),
                     itemBuilder: (context, index) {
                       final method = controller.paymentMethods[index];
-                      final bool selected =
-                          controller.selectedPaymentMethod.value?.id ==
-                              method.id;
 
-                      return DPGestureDetectorWithFillInteraction(
-                        onTap: () => controller.selectPaymentMethod(method),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 120),
-                          padding: const EdgeInsets.all(20),
-                          decoration: BoxDecoration(
-                            color: selected
-                                ? colorTheme.grayscale200
-                                : colorTheme.grayscale100,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: selected
-                                  ? colorTheme.grayscale900
-                                  : colorTheme.grayscale300,
-                              width: selected ? 2 : 1,
-                            ),
+                      return Obx(() {
+                        final bool selected =
+                            controller.selectedPaymentMethodIndex.value ==
+                                index;
+
+                        return Material(
+                          key: ValueKey(
+                            'fingerprint-payment-method-${method.id}-$index',
                           ),
-                          child: Row(
-                            children: [
-                              SvgPicture.asset(
-                                controller.getLogoImagePath(method.cardCode),
-                                width: 42,
-                                height: 42,
-                              ),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      method.name,
-                                      style: textTheme.header1.copyWith(
-                                          color: colorTheme.grayscale900),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      '${method.cardCode} (${method.preview})',
-                                      style: textTheme.itemTitle.copyWith(
-                                        color: colorTheme.grayscale600,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ],
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () =>
+                                controller.selectPaymentMethodAt(index),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 120),
+                              padding: const EdgeInsets.all(20),
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? colorTheme.grayscale200
+                                    : colorTheme.grayscale100,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: selected
+                                      ? colorTheme.grayscale900
+                                      : colorTheme.grayscale300,
+                                  width: selected ? 2 : 1,
                                 ),
                               ),
-                              Icon(
-                                selected
-                                    ? Icons.radio_button_checked
-                                    : Icons.radio_button_off,
-                                color: selected
-                                    ? colorTheme.grayscale900
-                                    : colorTheme.grayscale500,
+                              child: Row(
+                                children: [
+                                  SvgPicture.asset(
+                                    controller
+                                        .getLogoImagePath(method.cardCode),
+                                    width: 42,
+                                    height: 42,
+                                  ),
+                                  const SizedBox(width: 16),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          method.name,
+                                          style: textTheme.header1.copyWith(
+                                              color: colorTheme.grayscale900),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          '${method.cardCode} (${method.preview})',
+                                          style: textTheme.itemTitle.copyWith(
+                                            color: colorTheme.grayscale600,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Icon(
+                                    selected
+                                        ? Icons.radio_button_checked
+                                        : Icons.radio_button_off,
+                                    color: selected
+                                        ? colorTheme.grayscale900
+                                        : colorTheme.grayscale500,
+                                  ),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
-                        ),
-                      );
+                        );
+                      });
                     },
                   );
                 }),
               ),
               const SizedBox(height: 20),
               Obx(() {
-                if (controller.selectedPaymentMethod.value == null) {
+                if (controller.currentSelectedPaymentMethod == null) {
                   return DPButton.disabled(
                     child: Text(
                       '결제하기',
@@ -138,7 +151,7 @@ class PaymentSelectPage extends GetView<PaymentSelectPageController> {
               const SizedBox(height: 16),
               Center(
                 child: DPGestureDetectorWithOpacityInteraction(
-                  onTap: () => Get.back(),
+                  onTap: controller.goBack,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [

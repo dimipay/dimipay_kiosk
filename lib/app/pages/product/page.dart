@@ -6,8 +6,6 @@ import 'package:dimipay_kiosk/app/widgets/barcode_scanner.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
-import '../../widgets/button.dart';
-
 class ProductPage extends GetView<ProductPageController> {
   const ProductPage({super.key});
 
@@ -15,7 +13,9 @@ class ProductPage extends GetView<ProductPageController> {
   Widget build(BuildContext context) {
     return BarcodeScanner(
       onKey: (input) async {
-        if (input.startsWith('-DP') || input.startsWith('688000') || input.startsWith('6T9SS8FGW')) {
+        if (input.startsWith('-DP') ||
+            input.startsWith('688000') ||
+            input.startsWith('6T9SS8FGW')) {
           controller.setDPToken(barcode: input);
         } else {
           if (!input.startsWith('http')) {

@@ -45,10 +45,17 @@ class AppLoader {
 
     await initializeDateFormatting('ko_KR');
 
-    DPLogCollector.initialize(
-      axiomApiToken: dotenv.env['AXIOM_API_TOKEN']!,
-      axiomDatasetName: dotenv.env['AXIOM_DATASET_NAME']!,
-    );
+    final String? axiomApiToken = dotenv.env['AXIOM_API_TOKEN'];
+    final String? axiomDatasetName = dotenv.env['AXIOM_DATASET_NAME'];
+    if (axiomApiToken != null &&
+        axiomApiToken.isNotEmpty &&
+        axiomDatasetName != null &&
+        axiomDatasetName.isNotEmpty) {
+      DPLogCollector.initialize(
+        axiomApiToken: axiomApiToken,
+        axiomDatasetName: axiomDatasetName,
+      );
+    }
 
     DPLogCollector.addCustomLog("키오스크가 시작되었습니다.");
   }

@@ -3,46 +3,47 @@ import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 
 class FingerprintPngEncoder {
-  static const int defaultWidth = 160;
-  static const int defaultHeight = 160;
+  static const int defaultWidth = 256;
+  static const int defaultHeight = 360;
 
-  static Uint8List encodePacked4bppToPng(
-    Uint8List packed4bpp, {
+  static Uint8List encodePacked1bppToPng(
+    Uint8List packed1bpp, {
     int width = defaultWidth,
     int height = defaultHeight,
   }) {
-    final int expectedLength = (width * height) ~/ 2;
-    if (packed4bpp.length != expectedLength) {
+    final int expectedLength = packed1bppLength(
+      width: width,
+      height: height,
+    );
+    if (packed1bpp.length != expectedLength) {
       throw ArgumentError(
-        'Invalid packed 4bpp length. expected=$expectedLength, actual=${packed4bpp.length}',
+        'Invalid packed 1bpp length. expected=$expectedLength, actual=${packed1bpp.length}',
       );
     }
 
     final img.Image gray = img.Image(width: width, height: height);
-    int pixelIndex = 0;
     final int pixelCount = width * height;
+    int pixelIndex = 0;
 
-    for (final int b in packed4bpp) {
-      if (pixelIndex < pixelCount) {
-        final int highNibble = (b >> 4) & 0x0F;
-        final int v = highNibble * 17;
+    for (final int byte in packed1bpp) {
+      for (int shift = 7; shift >= 0 && pixelIndex < pixelCount; shift--) {
+        final int bit = (byte >> shift) & 0x01;
+        final int value = bit == 0 ? 0 : 255;
         final int x = pixelIndex % width;
         final int y = pixelIndex ~/ width;
-        gray.setPixelRgba(x, y, v, v, v, 255);
+        gray.setPixelRgba(x, y, value, value, value, 255);
         pixelIndex++;
       }
-      if (pixelIndex < pixelCount) {
-        final int lowNibble = b & 0x0F;
-        final int v = lowNibble * 17;
-        final int x = pixelIndex % width;
-        final int y = pixelIndex ~/ width;
-        gray.setPixelRgba(x, y, v, v, v, 255);
-        pixelIndex++;
-      }
-      if (pixelIndex >= pixelCount) break;
     }
 
     return Uint8List.fromList(img.encodePng(gray));
+  }
+
+  static int packed1bppLength({
+    required int width,
+    required int height,
+  }) {
+    return ((width * height) + 7) ~/ 8;
   }
 
   static bool isPng(Uint8List bytes) {

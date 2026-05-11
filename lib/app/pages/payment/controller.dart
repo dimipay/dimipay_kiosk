@@ -1,9 +1,11 @@
 import 'package:dimipay_kiosk/app/core/utils/errors.dart';
 import 'package:dimipay_kiosk/app/pages/payment/paymeent_pending/controller.dart';
 import 'package:dimipay_kiosk/app/services/fingerprint/scanner/scanner.dart';
+import 'package:dimipay_kiosk/app/services/fingerprint/progress_state.dart';
 import 'package:dimipay_kiosk/app/services/fingerprint/service.dart';
 import 'package:dimipay_kiosk/app/services/kiosk/model.dart';
 import 'package:dimipay_kiosk/app/services/timer/service.dart';
+import 'package:dimipay_kiosk/app/widgets/snackbar.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'dart:async';
@@ -19,7 +21,7 @@ class PaymentPageController extends GetxController {
 
   final progress = 1.0.obs;
   final remainingTime = 30.obs;
-  final isFingerprintAuthenticating = false.obs;
+  final fingerprintProgressState = FingerprintProgressState.idle.obs;
   Timer? progressTimer;
   Timer? secondTimer;
 
@@ -29,8 +31,10 @@ class PaymentPageController extends GetxController {
 
   NusClient? _scannerClient;
   StreamSubscription<FingerprintFrame>? _frameSub;
-  StreamSubscription<String>? _lineSub;
+  StreamSubscription<NusInMessage>? _messageSub;
   bool _scannerReady = false;
+  bool _isFingerOn = false;
+  bool _captureRequestedForCurrentTouch = false;
   bool _fingerprintLookupInProgress = false;
   bool _flowCompleted = false;
   bool _qrInProgress = false;
@@ -46,6 +50,7 @@ class PaymentPageController extends GetxController {
     if (args != null && args is Map<String, dynamic>) {
       transactionId = args['transactionId'] ?? '';
       productItems = args['productItems'];
+      _isFingerOn = args['fingerOnAtEntry'] == true;
     }
     startTimers();
     unawaited(_startFingerprintFlow());
@@ -71,6 +76,28 @@ class PaymentPageController extends GetxController {
   void setDPToken({required String barcode}) {
     dpToken = barcode;
     unawaited(payQR());
+  }
+
+  String get fingerprintTitle {
+    switch (fingerprintProgressState.value) {
+      case FingerprintProgressState.capturingImage:
+        return '센서에서 지문 이미지를 가져오는 중입니다...';
+      case FingerprintProgressState.matchingOnServer:
+        return '서버에서 지문을 확인하는 중입니다...';
+      case FingerprintProgressState.idle:
+        return '디미페이 앱의 결제 QR이나 지문을 스캔해주세요.';
+    }
+  }
+
+  String get fingerprintSubtitle {
+    switch (fingerprintProgressState.value) {
+      case FingerprintProgressState.capturingImage:
+        return '센서에서 손가락을 떼지 말아주세요.';
+      case FingerprintProgressState.matchingOnServer:
+        return '잠시만 기다려주세요.';
+      case FingerprintProgressState.idle:
+        return '상품 스캔 창에서 결제 QR를 바로 스캔하면\n빠르게 결제를 완료할 수 있습니다.';
+    }
   }
 
   void startTimers() {
@@ -123,42 +150,31 @@ class PaymentPageController extends GetxController {
     _fingerprintFlowRetryTimer?.cancel();
     _scannerClient = client;
 
-    await _lineSub?.cancel();
-    _lineSub = client.lineStream.listen((String line) async {
+    await _messageSub?.cancel();
+    _messageSub = client.messageStream.listen((NusInMessage message) {
       if (_flowCompleted) return;
-      debugPrint('[FP][PAYMENT] line: $line');
-      if (line == 'READY') {
-        await _requestCaptureBestEffort();
-        return;
-      }
-      if (line.startsWith('FP_READY')) {
-        _showFingerprintReadyUi();
-        return;
-      }
-      if (line == 'FP_SEC_REQUIRED') {
-        _clearFingerprintReadyUiState();
-        _scheduleCaptureRetry();
-        return;
-      }
-      if (line.startsWith('FP_ERROR')) {
-        _clearFingerprintReadyUiState();
-        await _requestCaptureBestEffort();
-        return;
-      }
-      if (line == 'FP_DONE') {
-        _showFingerprintReadyUi();
-        return;
+
+      switch (message) {
+        case final NusFingerTouchStateMessage stateMessage:
+          unawaited(_handleFingerTouchChanged(stateMessage.isFingerOn));
+          return;
+        case final NusErrorMessage errorMessage:
+          unawaited(_handleScannerError(errorMessage));
+          return;
+        default:
+          return;
       }
     });
 
     await _frameSub?.cancel();
     _frameSub = client.frameStream.listen((FingerprintFrame frame) {
-      _clearFingerprintReadyUiState();
       unawaited(_handleFingerprintFrame(frame));
     });
 
     _scannerReady = true;
-    await _requestCaptureBestEffort();
+    if (_isFingerOn) {
+      await _requestCaptureBestEffort();
+    }
   }
 
   Future<void> _handleFingerprintFrame(FingerprintFrame frame) async {
@@ -169,6 +185,7 @@ class PaymentPageController extends GetxController {
     }
 
     _fingerprintLookupInProgress = true;
+    _showFingerprintMatchingUi();
     try {
       final data = await fingerprintService.getUserWithFingerprint(
         image: frame.bytes,
@@ -204,37 +221,92 @@ class PaymentPageController extends GetxController {
           'otp': data.paymentOtp,
           'paymentMethodId': paymentMethodId,
           'paymentMethods': data.methods,
+          'fallbackRoute': Routes.PAYMENT,
+          'fallbackArguments': {
+            'transactionId': transactionId,
+            'productItems': productItems,
+            'fingerOnAtEntry': false,
+          },
         },
       );
-    } on NoMatchedFingerprintUserException {
+    } on NoMatchedFingerprintUserException catch (e) {
       if (_flowCompleted) {
         return;
       }
-      _clearFingerprintReadyUiState();
-      await _requestCaptureBestEffort();
+      _clearFingerprintProgressUi();
+      DPAlertModal.open(
+        e.message.isNotEmpty ? e.message : '일치하는 지문 사용자를 찾지 못했습니다.',
+      );
     } on NoTransactionIdFoundException catch (e) {
       debugPrint('[FP][PAYMENT] transactionId error: ${e.message}');
-      _clearFingerprintReadyUiState();
+      _clearFingerprintProgressUi();
       _scheduleFingerprintFlowRetry();
     } on UnknownException catch (e) {
       debugPrint('[FP][PAYMENT] unknown fingerprint error: ${e.message}');
-      _clearFingerprintReadyUiState();
+      _clearFingerprintProgressUi();
       _scheduleFingerprintFlowRetry();
     } catch (e) {
       debugPrint('[FP][PAYMENT] unexpected fingerprint error: $e');
-      _clearFingerprintReadyUiState();
+      _clearFingerprintProgressUi();
       _scheduleFingerprintFlowRetry();
     } finally {
       _fingerprintLookupInProgress = false;
     }
   }
 
+  Future<void> _handleScannerError(NusErrorMessage message) async {
+    if (_flowCompleted) {
+      return;
+    }
+
+    if (!_fingerprintLookupInProgress) {
+      _clearFingerprintProgressUi();
+    }
+    _captureRequestedForCurrentTouch = false;
+    if (message.isBusy) {
+      if (!_fingerprintLookupInProgress) {
+        _showFingerprintCapturingUi();
+      }
+      _scheduleCaptureRetry();
+      return;
+    }
+
+    _scannerReady = false;
+    _scheduleFingerprintFlowRetry();
+  }
+
+  Future<void> _handleFingerTouchChanged(bool isFingerOn) async {
+    _isFingerOn = isFingerOn;
+
+    if (isFingerOn) {
+      if (!_fingerprintLookupInProgress) {
+        _showFingerprintCapturingUi();
+      }
+      await _requestCaptureBestEffort();
+      return;
+    }
+
+    _captureRequestedForCurrentTouch = false;
+    if (!_fingerprintLookupInProgress) {
+      _clearFingerprintProgressUi();
+    }
+  }
+
   Future<void> _requestCaptureBestEffort() async {
-    if (_flowCompleted || !_scannerReady) return;
+    if (_flowCompleted ||
+        !_scannerReady ||
+        !_isFingerOn ||
+        _captureRequestedForCurrentTouch) {
+      return;
+    }
     try {
       _captureRetryTimer?.cancel();
       await _scannerClient?.requestFingerprintCapture();
+      _captureRequestedForCurrentTouch = true;
+      _showFingerprintCapturingUi();
     } catch (_) {
+      _captureRequestedForCurrentTouch = false;
+      _clearFingerprintProgressUi();
       _scannerReady = false;
       _scheduleFingerprintFlowRetry();
     }
@@ -250,18 +322,20 @@ class PaymentPageController extends GetxController {
   }
 
   Future<void> _disposeScanner({bool sendAbort = false}) async {
-    _clearFingerprintReadyUiState();
+    _clearFingerprintProgressUi();
     _captureRetryTimer?.cancel();
     _captureRetryTimer = null;
     _fingerprintFlowRetryTimer?.cancel();
     _fingerprintFlowRetryTimer = null;
+    _isFingerOn = false;
+    _captureRequestedForCurrentTouch = false;
     if (sendAbort) {
       await _abortScannerBestEffort();
     }
     await _frameSub?.cancel();
     _frameSub = null;
-    await _lineSub?.cancel();
-    _lineSub = null;
+    await _messageSub?.cancel();
+    _messageSub = null;
     _scannerClient = null;
     _scannerReady = false;
   }
@@ -277,7 +351,7 @@ class PaymentPageController extends GetxController {
   }
 
   void _scheduleCaptureRetry() {
-    if (_flowCompleted || !_scannerReady) {
+    if (_flowCompleted || !_scannerReady || !_isFingerOn) {
       return;
     }
     if (_captureRetryTimer?.isActive == true) {
@@ -289,21 +363,26 @@ class PaymentPageController extends GetxController {
   }
 
   void _stopTimers() {
-    _clearFingerprintReadyUiState();
+    _clearFingerprintProgressUi();
     progressTimer?.cancel();
     progressTimer = null;
     secondTimer?.cancel();
     secondTimer = null;
   }
 
-  void _showFingerprintReadyUi() {
-    isFingerprintAuthenticating.value = true;
+  void _showFingerprintCapturingUi() {
+    fingerprintProgressState.value = FingerprintProgressState.capturingImage;
     _isCountdownPaused = true;
   }
 
-  void _clearFingerprintReadyUiState() {
+  void _showFingerprintMatchingUi() {
+    fingerprintProgressState.value = FingerprintProgressState.matchingOnServer;
+    _isCountdownPaused = true;
+  }
+
+  void _clearFingerprintProgressUi() {
+    fingerprintProgressState.value = FingerprintProgressState.idle;
     _isCountdownPaused = false;
-    isFingerprintAuthenticating.value = false;
   }
 
   @override

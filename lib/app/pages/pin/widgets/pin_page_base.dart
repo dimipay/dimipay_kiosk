@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:dimipay_design_kit/dimipay_design_kit.dart';
 import 'package:dimipay_kiosk/app/pages/pin/controller.dart';
+import 'package:dimipay_kiosk/app/services/fingerprint/progress_state.dart';
 import 'package:dimipay_kiosk/app/pages/pin/widgets/pin_pad.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -43,23 +44,24 @@ class PinPageBase extends GetView<PinPageController> {
           children: [
             const Spacer(),
             Obx(() {
-              final bool isFingerprintAuthenticating =
-                  controller.isFingerprintAuthenticating.value;
-              final bool showFingerprintReady =
+              final bool showFingerprintStatus =
                   controller.pinPageType == PinPageType.facesign &&
-                      isFingerprintAuthenticating;
+                      controller.fingerprintProgressState.value !=
+                          FingerprintProgressState.idle;
               return Column(
                 children: [
                   Text(
-                    showFingerprintReady ? '지문 인증중...' : headerText,
+                    showFingerprintStatus
+                        ? controller.fingerprintTitle
+                        : headerText,
                     style: textTheme.title
                         .copyWith(color: colorTheme.grayscale1000),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    showFingerprintReady
-                        ? '센서에서 손가락을 때지 말아주세요.'
+                    showFingerprintStatus
+                        ? controller.fingerprintSubtitle
                         : subText,
                     style: textTheme.header2
                         .copyWith(color: colorTheme.grayscale700),

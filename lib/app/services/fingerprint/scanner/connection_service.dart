@@ -51,8 +51,7 @@ class FingerprintScannerConnectionService extends GetxService {
 
   NusClient? get client => _client;
   bool get hasPreferredDevice =>
-      (preferredRemoteId.value ?? '').trim().isNotEmpty ||
-      (preferredName.value ?? '').trim().isNotEmpty;
+      (preferredRemoteId.value ?? '').trim().isNotEmpty;
   bool get isConnected =>
       connectionStatus.value == FingerprintScannerConnectionStatus.connected;
 
@@ -75,11 +74,17 @@ class FingerprintScannerConnectionService extends GetxService {
       'init preferredRemoteId=${preferredRemoteId.value} preferredName=${preferredName.value}',
     );
 
-    if (hasPreferredDevice) {
-      _scheduleReconnect();
+    return this;
+  }
+
+  void startBackgroundReconnect() {
+    if (_closing || !hasPreferredDevice || isConnected) {
+      return;
+    }
+    _scheduleReconnect();
+    if (!_connecting) {
       unawaited(connectToPreferred());
     }
-    return this;
   }
 
   Future<bool> ensureConnected() async {
@@ -87,7 +92,8 @@ class FingerprintScannerConnectionService extends GetxService {
       return true;
     }
     if (!hasPreferredDevice) {
-      IosConsoleLogger.warn(_logTag, 'ensureConnected failed: no preferred device');
+      IosConsoleLogger.warn(
+          _logTag, 'ensureConnected failed: no preferred device');
       return false;
     }
     return connectToPreferred();
@@ -100,7 +106,8 @@ class FingerprintScannerConnectionService extends GetxService {
   }) async {
     final bool hadReconnectTimer = _reconnectTimer != null;
     _stopReconnect();
-    IosConsoleLogger.info(_logTag, 'scanSensors start timeout=${timeout.inSeconds}s');
+    IosConsoleLogger.info(
+        _logTag, 'scanSensors start timeout=${timeout.inSeconds}s');
     try {
       BluetoothAdapterState adapterState = await _ensureAdapterReady();
       if (adapterState != BluetoothAdapterState.on) {
@@ -174,7 +181,8 @@ class FingerprintScannerConnectionService extends GetxService {
         }
       }
       if (scanError != null) {
-        IosConsoleLogger.warn(_logTag, 'scanSensors failed: stream error=$scanError');
+        IosConsoleLogger.warn(
+            _logTag, 'scanSensors failed: stream error=$scanError');
         throw scanError!;
       }
       final List<FingerprintScannerDiscoveredDevice> discovered =
@@ -312,19 +320,21 @@ class FingerprintScannerConnectionService extends GetxService {
   Future<bool> connectToPreferred() async {
     final String? remoteId = _normalized(preferredRemoteId.value);
     final String? nameHint = _normalized(preferredName.value);
-    if (remoteId == null && nameHint == null) {
+    if (remoteId == null) {
+      IosConsoleLogger.warn(
+        _logTag,
+        'connectToPreferred skipped: no last connected remoteId',
+      );
       return false;
     }
 
-    if (remoteId != null) {
-      final bool directConnected = await _connectDevice(
-        BluetoothDevice.fromId(remoteId),
-        deviceName: nameHint,
-        rememberSelection: false,
-      );
-      if (directConnected) {
-        return true;
-      }
+    final bool directConnected = await _connectDevice(
+      BluetoothDevice.fromId(remoteId),
+      deviceName: nameHint,
+      rememberSelection: false,
+    );
+    if (directConnected) {
+      return true;
     }
 
     FingerprintScannerDiscoveredDevice? discovered;
@@ -334,12 +344,11 @@ class FingerprintScannerConnectionService extends GetxService {
       discovered = _findPreferredDiscoveredDevice(
         devices: devices,
         remoteId: remoteId,
-        nameHint: nameHint,
       );
     } catch (_) {
       IosConsoleLogger.warn(
         _logTag,
-        'connectToPreferred scan failed remoteId=$remoteId nameHint=$nameHint',
+        'connectToPreferred scan failed remoteId=$remoteId',
       );
       discovered = null;
     }
@@ -347,7 +356,7 @@ class FingerprintScannerConnectionService extends GetxService {
     if (discovered == null) {
       IosConsoleLogger.warn(
         _logTag,
-        'connectToPreferred no matching device remoteId=$remoteId nameHint=$nameHint',
+        'connectToPreferred no last connected device found remoteId=$remoteId',
       );
       connectionStatus.value = FingerprintScannerConnectionStatus.disconnected;
       _scheduleReconnect();
@@ -357,10 +366,7 @@ class FingerprintScannerConnectionService extends GetxService {
     return _connectDevice(
       discovered.device,
       deviceName: discovered.name,
-      rememberSelection: remoteId == null ||
-          discovered.remoteId != remoteId ||
-          nameHint == null ||
-          discovered.name != nameHint,
+      rememberSelection: nameHint == null || discovered.name != nameHint,
     );
   }
 
@@ -539,26 +545,11 @@ class FingerprintScannerConnectionService extends GetxService {
 
   FingerprintScannerDiscoveredDevice? _findPreferredDiscoveredDevice({
     required List<FingerprintScannerDiscoveredDevice> devices,
-    String? remoteId,
-    String? nameHint,
+    required String remoteId,
   }) {
-    if (remoteId != null) {
-      for (final device in devices) {
-        if (device.remoteId == remoteId) {
-          return device;
-        }
-      }
-    }
-    if (nameHint != null) {
-      for (final device in devices) {
-        if (device.name == nameHint) {
-          return device;
-        }
-      }
-      for (final device in devices) {
-        if (device.name.toUpperCase() == nameHint.toUpperCase()) {
-          return device;
-        }
+    for (final device in devices) {
+      if (device.remoteId == remoteId) {
+        return device;
       }
     }
     return null;

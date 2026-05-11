@@ -9,8 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
 
-import '../../routes/routes.dart';
-import '../../widgets/button.dart';
+import 'package:dimipay_kiosk/app/routes/routes.dart';
+import 'package:dimipay_kiosk/app/widgets/button.dart';
 
 class OnboardingPage extends GetView<OnboardPageController> {
   const OnboardingPage({super.key});
@@ -177,7 +177,7 @@ class HealthAreaSuccess extends GetView<OnboardPageController> {
           ),
           const SizedBox(width: 6),
           Text(
-            controller.authService.name!,
+            controller.authService.name ?? '알 수 없는 기기',
             style:
                 textTheme.description.copyWith(color: colorTheme.grayscale500),
           ),

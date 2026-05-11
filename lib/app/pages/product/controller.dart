@@ -8,14 +8,15 @@ import 'package:dimipay_kiosk/app/pages/pin/controller.dart';
 import 'package:dimipay_kiosk/app/routes/routes.dart';
 import 'package:dimipay_kiosk/app/services/face_sign/model.dart';
 import 'package:dimipay_kiosk/app/services/face_sign/service.dart';
+import 'package:dimipay_kiosk/app/services/fingerprint/scanner/scanner.dart';
 import 'package:dimipay_kiosk/app/services/kiosk/model.dart';
 import 'package:dimipay_kiosk/app/services/kiosk/service.dart';
 import 'package:dimipay_kiosk/app/services/timer/service.dart';
 import 'package:dimipay_kiosk/app/services/transaction/service.dart';
 import 'package:dimipay_kiosk/app/widgets/snackbar.dart';
-import 'package:image/image.dart' as img;
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
+import 'package:image/image.dart' as img;
 
 enum FaceDetectionStatus { searching, detected, failed }
 
@@ -24,6 +25,8 @@ class ProductPageController extends GetxController {
   KioskService kioskService = Get.find<KioskService>();
   TransactionService transactionService = Get.find<TransactionService>();
   FaceSignService faceSignService = Get.find<FaceSignService>();
+  FingerprintScannerConnectionService fingerprintScannerConnectionService =
+      Get.find<FingerprintScannerConnectionService>();
   TimerService timerService = Get.find<TimerService>();
 
   final RxList<ProductItem> productItems = <ProductItem>[].obs;
@@ -36,8 +39,14 @@ class ProductPageController extends GetxController {
 
   late CameraController _cameraController;
   bool _isCameraInitialized = false;
+  int _faceDetectionRunId = 0;
 
   late Rx<Method?> selectedPaymentMethod = Rx<Method?>(null);
+  StreamSubscription<NusStateMessage>? _fingerprintStateSub;
+  NusClient? _fingerprintStateClient;
+  Worker? _fingerprintConnectionWorker;
+  bool _isFingerOn = false;
+  bool _fingerprintNavigationInProgress = false;
 
   RxBool get isPaymentMethodSelectable =>
       (faceDetectionStatus.value == FaceDetectionStatus.detected &&
@@ -47,21 +56,97 @@ class ProductPageController extends GetxController {
   @override
   void onInit() async {
     super.onInit();
+    unawaited(_bindFingerprintStateStream());
+    _fingerprintConnectionWorker = ever<FingerprintScannerConnectionStatus>(
+      fingerprintScannerConnectionService.connectionStatus,
+      (_) => unawaited(_bindFingerprintStateStream()),
+    );
     await _initializeCamera();
     if (firstProduct != null) {
       addOrUpdateProductItem(firstProduct!);
     }
     await generateTransactionId();
-    await doFaceSignAction();
+    if (_isFingerOn) {
+      unawaited(_navigateToFingerprintPaymentIfPossible());
+    }
     timerService.startTimer();
+    unawaited(doFaceSignAction());
   }
 
   @override
   void onClose() {
+    _fingerprintConnectionWorker?.dispose();
+    unawaited(_fingerprintStateSub?.cancel());
+    _faceDetectionRunId++;
     timerService.stopTimer();
     _cameraController.dispose();
     faceSignService.resetOTP();
     super.onClose();
+  }
+
+  Future<void> _bindFingerprintStateStream() async {
+    final NusClient? client = fingerprintScannerConnectionService.client;
+    if (identical(client, _fingerprintStateClient) &&
+        _fingerprintStateSub != null) {
+      return;
+    }
+
+    await _fingerprintStateSub?.cancel();
+    _fingerprintStateSub = null;
+    _fingerprintStateClient = client;
+
+    if (client == null) {
+      _isFingerOn = false;
+      return;
+    }
+
+    _fingerprintStateSub = client.stateStream.listen((NusStateMessage message) {
+      if (message case final NusFingerTouchStateMessage touchState) {
+        unawaited(_handleFingerprintTouchState(touchState.isFingerOn));
+      }
+    });
+  }
+
+  Future<void> _handleFingerprintTouchState(bool isFingerOn) async {
+    if (_isFingerOn == isFingerOn) {
+      return;
+    }
+
+    _isFingerOn = isFingerOn;
+    if (!isFingerOn) {
+      return;
+    }
+
+    await _navigateToFingerprintPaymentIfPossible();
+  }
+
+  Future<void> _navigateToFingerprintPaymentIfPossible() async {
+    if (_fingerprintNavigationInProgress ||
+        Get.currentRoute != Routes.PRODUCT ||
+        transactionId.value == null ||
+        productItems.isEmpty) {
+      return;
+    }
+
+    _fingerprintNavigationInProgress = true;
+    stopFaceDetection();
+    timerService.stopTimer();
+
+    try {
+      await Get.toNamed(
+        Routes.PAYMENT,
+        arguments: {
+          'transactionId': transactionId.value,
+          'productItems': productItems,
+          'fingerOnAtEntry': true,
+        },
+      );
+    } finally {
+      _fingerprintNavigationInProgress = false;
+      if (Get.currentRoute == Routes.PRODUCT) {
+        timerService.startTimer();
+      }
+    }
   }
 
   Future<void> _initializeCamera() async {
@@ -78,7 +163,7 @@ class ProductPageController extends GetxController {
 
     _cameraController = CameraController(
       selectedCamera,
-      ResolutionPreset.max,
+      ResolutionPreset.medium,
       enableAudio: false,
     );
 
@@ -89,7 +174,7 @@ class ProductPageController extends GetxController {
       await _cameraController.setExposureMode(ExposureMode.auto);
       _isCameraInitialized = true;
     } on CameraException catch (e) {
-      print('Error initializing camera: $e');
+      debugPrint('Error initializing camera: $e');
       _isCameraInitialized = false;
     }
   }
@@ -175,7 +260,11 @@ class ProductPageController extends GetxController {
       );
     }
 
-    return Uint8List.fromList(img.encodeJpg(image, quality: 95));
+    if (image.width > 960) {
+      image = img.copyResize(image, width: 960);
+    }
+
+    return Uint8List.fromList(img.encodeJpg(image, quality: 85));
   }
 
   img.Image _convertBgra8888ToImage(CameraImage cameraImage) {
@@ -262,23 +351,36 @@ class ProductPageController extends GetxController {
   }
 
   void stopFaceDetection() {
+    _faceDetectionRunId++;
     if (faceDetectionStatus.value == FaceDetectionStatus.searching) {
       faceDetectionStatus.value = FaceDetectionStatus.failed;
     }
   }
 
   Future<void> doFaceSignAction() async {
+    final int runId = ++_faceDetectionRunId;
     int attempts = 0;
     const int maxAttempts = 5;
     faceSignService.resetOTP();
-    while (faceDetectionStatus.value == FaceDetectionStatus.searching &&
-        attempts < maxAttempts) {
+    while (_isCurrentFaceDetectionRun(runId) && attempts < maxAttempts) {
       try {
+        final String? currentTransactionId = transactionId.value;
+        if (currentTransactionId == null) {
+          faceDetectionStatus.value = FaceDetectionStatus.failed;
+          return;
+        }
+
         Uint8List image = await captureImage();
+        if (!_isCurrentFaceDetectionRun(runId)) {
+          return;
+        }
         User detectedUser = await faceSignService.getUserWithFaceSign(
           image: image,
-          transactionId: transactionId.value!,
+          transactionId: currentTransactionId,
         );
+        if (!_isCurrentFaceDetectionRun(runId)) {
+          return;
+        }
         faceDetectionStatus.value = FaceDetectionStatus.detected;
         user = detectedUser;
         debugPrint(user?.toJson().toString());
@@ -302,17 +404,41 @@ class ProductPageController extends GetxController {
         return;
       } on NoMatchedUserException {
         attempts++;
+        if (!_isCurrentFaceDetectionRun(runId)) {
+          return;
+        }
         if (attempts >= maxAttempts) {
           faceDetectionStatus.value = FaceDetectionStatus.failed;
+        } else {
+          await Future<void>.delayed(const Duration(milliseconds: 250));
         }
       } on NoTransactionIdFoundException catch (e) {
+        if (!_isCurrentFaceDetectionRun(runId)) {
+          return;
+        }
         DPAlertModal.open(e.message);
         break;
       } on UnknownException catch (e) {
+        if (!_isCurrentFaceDetectionRun(runId)) {
+          return;
+        }
         DPAlertModal.open(e.message);
+        break;
+      } on CameraException catch (e) {
+        if (!_isCurrentFaceDetectionRun(runId)) {
+          return;
+        }
+        debugPrint('Face sign camera capture failed: $e');
+        faceDetectionStatus.value = FaceDetectionStatus.failed;
         break;
       }
     }
+  }
+
+  bool _isCurrentFaceDetectionRun(int runId) {
+    return !isClosed &&
+        runId == _faceDetectionRunId &&
+        faceDetectionStatus.value == FaceDetectionStatus.searching;
   }
 
   void faceSignPayment() {
@@ -350,6 +476,7 @@ class ProductPageController extends GetxController {
         'productItems': productItems,
         'paymentPinAuthURL': user!.paymentMethods.paymentPinAuthURL,
         'paymentMethodId': selectedPaymentMethod.value!.id,
+        'fingerOnAtEntry': _isFingerOn,
       });
     }
   }
@@ -374,7 +501,7 @@ class ProductPageController extends GetxController {
     try {
       this.transactionId.value = null;
     } on DeletingTransactionIfNotFoundException catch (e) {
-      print('DeletingTransactionIfNotFoundException: ${e.message}');
+      debugPrint('DeletingTransactionIfNotFoundException: ${e.message}');
       return;
     } on NoTransactionIdFoundException catch (e) {
       DPAlertModal.open(e.message);

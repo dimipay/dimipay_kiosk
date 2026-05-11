@@ -16,7 +16,9 @@ class PaymentPage extends GetView<PaymentPageController> {
     final textTheme = Theme.of(context).extension<DPTypography>()!;
     return BarcodeScanner(
       onKey: (input) {
-        if (input.startsWith('-DP') || input.startsWith('688000') || input.startsWith('6T9SS8FGW')) {
+        if (input.startsWith('-DP') ||
+            input.startsWith('688000') ||
+            input.startsWith('6T9SS8FGW')) {
           controller.setDPToken(barcode: input);
         }
       },
@@ -46,21 +48,15 @@ class PaymentPage extends GetView<PaymentPageController> {
 
   Widget _buildInstructions(DPTypography textTheme, DPColors colorTheme) {
     return Obx(() {
-      final bool isFingerprintAuthenticating =
-          controller.isFingerprintAuthenticating.value;
       return Column(
         children: [
           Text(
-            isFingerprintAuthenticating
-                ? '지문 인증중입니다...'
-                : '디미페이 앱의 결제 QR이나 지문을 스캔해주세요.',
+            controller.fingerprintTitle,
             style: textTheme.title.copyWith(color: colorTheme.grayscale1000),
           ),
           const SizedBox(height: 48),
           Text(
-            isFingerprintAuthenticating
-                ? '스캐너에서 손을 때지 말아주세요.'
-                : '상품 스캔 창에서 결제 QR를 바로 스캔하면\n빠르게 결제를 완료할 수 있습니다.',
+            controller.fingerprintSubtitle,
             style: textTheme.header1.copyWith(color: colorTheme.grayscale600),
             textAlign: TextAlign.center,
           ),
