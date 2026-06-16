@@ -73,8 +73,7 @@ class NusParser {
           return null;
         }
         return NusFingerTouchStateMessage(
-          // The sensor's finger interrupt state is active-low.
-          isFingerOn: payload[1] == 0,
+          isFingerOn: payload[1] == 1,
         );
       case NusStateType.bleParamUpdate:
         return payload.length == 1 ? const NusBleParamUpdateMessage() : null;
