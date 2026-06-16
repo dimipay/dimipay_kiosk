@@ -36,11 +36,12 @@ abstract final class NusProtocol {
   static Uint8List command(int commandCode) =>
       Uint8List.fromList(<int>[commandCode, eof]);
 
-  static int packed1bppLength({
+  static int imageByteLength({
     required int width,
     required int height,
+    required int bpp,
   }) {
-    return ((width * height) + 7) ~/ 8;
+    return ((width * height * bpp) + 7) ~/ 8;
   }
 }
 
@@ -69,15 +70,18 @@ sealed class NusImageMessage extends NusInMessage {
 final class NusImageHeaderMessage extends NusImageMessage {
   final int width;
   final int height;
+  final int bpp;
 
   const NusImageHeaderMessage({
     required this.width,
     required this.height,
+    required this.bpp,
   });
 
-  int get expectedLength => NusProtocol.packed1bppLength(
+  int get expectedLength => NusProtocol.imageByteLength(
         width: width,
         height: height,
+        bpp: bpp,
       );
 }
 

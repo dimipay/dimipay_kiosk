@@ -21,16 +21,18 @@ class FingerprintRepository {
     required String transactionId,
     int width = FingerprintPngEncoder.defaultWidth,
     int height = FingerprintPngEncoder.defaultHeight,
+    int bpp = FingerprintPngEncoder.defaultBpp,
   }) async {
     const String url = '/kiosk/fingerprint';
 
     try {
       final Uint8List pngBytes = FingerprintPngEncoder.isPng(image)
           ? image
-          : FingerprintPngEncoder.encodePacked1bppToPng(
+          : FingerprintPngEncoder.encodeToPng(
               image,
               width: width,
               height: height,
+              bpp: bpp,
             );
 
       final response = await secureApi.post(

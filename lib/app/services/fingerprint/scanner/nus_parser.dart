@@ -84,13 +84,14 @@ class NusParser {
   }
 
   NusInMessage? _parseImageHeader(Uint8List payload) {
-    if (payload.length != 4) {
+    if (payload.length != 5) {
       return null;
     }
 
     return NusImageHeaderMessage(
       width: _le16FromPayload(payload, 0),
       height: _le16FromPayload(payload, 2),
+      bpp: payload[4] & 0xFF,
     );
   }
 

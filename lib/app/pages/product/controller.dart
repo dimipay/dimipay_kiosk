@@ -121,18 +121,21 @@ class ProductPageController extends GetxController {
   }
 
   Future<void> _navigateToFingerprintPaymentIfPossible() async {
+    _isFingerOn = _isFingerOn || fingerprintScannerConnectionService.isFingerOn;
+
     if (_fingerprintNavigationInProgress ||
         Get.currentRoute != Routes.PRODUCT ||
         transactionId.value == null ||
-        productItems.isEmpty) {
+        productItems.isEmpty ||
+        !_isFingerOn) {
       return;
     }
 
     _fingerprintNavigationInProgress = true;
-    stopFaceDetection();
     timerService.stopTimer();
 
     try {
+      await _suspendProductCaptureForFingerprintPayment();
       await Get.toNamed(
         Routes.PAYMENT,
         arguments: {
@@ -145,6 +148,29 @@ class ProductPageController extends GetxController {
       _fingerprintNavigationInProgress = false;
       if (Get.currentRoute == Routes.PRODUCT) {
         timerService.startTimer();
+        _fingerprintConnectionWorker ??=
+            ever<FingerprintScannerConnectionStatus>(
+          fingerprintScannerConnectionService.connectionStatus,
+          (_) => unawaited(_bindFingerprintStateStream()),
+        );
+        unawaited(_bindFingerprintStateStream());
+      }
+    }
+  }
+
+  Future<void> _suspendProductCaptureForFingerprintPayment() async {
+    stopFaceDetection();
+    _fingerprintConnectionWorker?.dispose();
+    _fingerprintConnectionWorker = null;
+    await _fingerprintStateSub?.cancel();
+    _fingerprintStateSub = null;
+    _fingerprintStateClient = null;
+
+    if (_isCameraInitialized && _cameraController.value.isStreamingImages) {
+      try {
+        await _cameraController.stopImageStream();
+      } on CameraException catch (e) {
+        debugPrint('Failed to stop product camera stream: $e');
       }
     }
   }
@@ -492,6 +518,7 @@ class ProductPageController extends GetxController {
   Future<void> generateTransactionId() async {
     try {
       transactionId.value = await transactionService.generateTransactionId();
+      unawaited(_navigateToFingerprintPaymentIfPossible());
     } on UnknownException catch (e) {
       DPAlertModal.open(e.message);
     }
@@ -589,6 +616,7 @@ class ProductPageController extends GetxController {
       ));
     }
     timerService.resetTimer();
+    unawaited(_navigateToFingerprintPaymentIfPossible());
   }
 
   void checkAndNavigateBack() {

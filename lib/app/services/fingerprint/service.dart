@@ -19,12 +19,14 @@ class FingerprintService extends GetxController {
     required String transactionId,
     int width = FingerprintPngEncoder.defaultWidth,
     int height = FingerprintPngEncoder.defaultHeight,
+    int bpp = FingerprintPngEncoder.defaultBpp,
   }) async {
     final FingerprintMatchData data = await repository.getUserWithFingerprint(
       image: image,
       transactionId: transactionId,
       width: width,
       height: height,
+      bpp: bpp,
     );
     paymentOtp.value = data.paymentOtp;
     return data;

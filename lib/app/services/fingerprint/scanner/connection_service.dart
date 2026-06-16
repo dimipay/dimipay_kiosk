@@ -50,6 +50,7 @@ class FingerprintScannerConnectionService extends GetxService {
   bool _closing = false;
 
   NusClient? get client => _client;
+  bool get isFingerOn => _client?.isFingerOn == true;
   bool get hasPreferredDevice =>
       (preferredRemoteId.value ?? '').trim().isNotEmpty;
   bool get isConnected =>

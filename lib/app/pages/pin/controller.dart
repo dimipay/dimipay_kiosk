@@ -57,6 +57,7 @@ class PinPageController extends GetxController {
   bool _fingerprintLookupInProgress = false;
   Timer? _fingerprintFlowRetryTimer;
   Timer? _captureRetryTimer;
+  Timer? _fingerOffDebounceTimer;
 
   @override
   void onInit() {
@@ -75,6 +76,7 @@ class PinPageController extends GetxController {
       _clearFingerprintProgressUi();
       _fingerprintFlowRetryTimer?.cancel();
       _captureRetryTimer?.cancel();
+      _fingerOffDebounceTimer?.cancel();
       unawaited(_disposeScanner(sendAbort: !_authCompleted));
       timerService.startTimer();
     }
@@ -184,6 +186,7 @@ class PinPageController extends GetxController {
 
     _fingerprintFlowRetryTimer?.cancel();
     _scannerClient = client;
+    _isFingerOn = _isFingerOn || scannerConnectionService.isFingerOn;
     await _messageSub?.cancel();
     _messageSub = client.messageStream.listen((NusInMessage message) {
       if (_authCompleted) return;
@@ -225,6 +228,7 @@ class PinPageController extends GetxController {
         transactionId: transactionId!,
         width: frame.width,
         height: frame.height,
+        bpp: frame.bpp,
       );
 
       if (_authCompleted) return;
@@ -285,9 +289,6 @@ class PinPageController extends GetxController {
       return;
     }
 
-    if (!_fingerprintLookupInProgress) {
-      _clearFingerprintProgressUi();
-    }
     _captureRequestedForCurrentTouch = false;
     if (message.isBusy) {
       if (!_fingerprintLookupInProgress) {
@@ -298,6 +299,13 @@ class PinPageController extends GetxController {
     }
 
     _scannerReady = false;
+    if (!_fingerprintLookupInProgress) {
+      if (_isFingerOn) {
+        _showFingerprintCapturingUi();
+      } else {
+        _clearFingerprintProgressUi();
+      }
+    }
     _scheduleFingerprintFlowRetry();
   }
 
@@ -305,6 +313,7 @@ class PinPageController extends GetxController {
     _isFingerOn = isFingerOn;
 
     if (isFingerOn) {
+      _fingerOffDebounceTimer?.cancel();
       if (!_fingerprintLookupInProgress) {
         _showFingerprintCapturingUi();
       }
@@ -313,9 +322,12 @@ class PinPageController extends GetxController {
     }
 
     _captureRequestedForCurrentTouch = false;
-    if (!_fingerprintLookupInProgress) {
-      _clearFingerprintProgressUi();
-    }
+    _fingerOffDebounceTimer?.cancel();
+    _fingerOffDebounceTimer = Timer(const Duration(milliseconds: 250), () {
+      if (!_isFingerOn && !_fingerprintLookupInProgress) {
+        _clearFingerprintProgressUi();
+      }
+    });
   }
 
   Future<void> _requestCaptureBestEffort() async {
@@ -333,7 +345,11 @@ class PinPageController extends GetxController {
     } catch (_) {
       // Ignore scanner transient errors and keep pin auth available.
       _captureRequestedForCurrentTouch = false;
-      _clearFingerprintProgressUi();
+      if (_isFingerOn) {
+        _showFingerprintCapturingUi();
+      } else {
+        _clearFingerprintProgressUi();
+      }
       _scannerReady = false;
       _scheduleFingerprintFlowRetry();
     }
@@ -350,6 +366,8 @@ class PinPageController extends GetxController {
 
   Future<void> _disposeScanner({bool sendAbort = false}) async {
     _clearFingerprintProgressUi();
+    _fingerOffDebounceTimer?.cancel();
+    _fingerOffDebounceTimer = null;
     _captureRetryTimer?.cancel();
     _captureRetryTimer = null;
     _isFingerOn = false;

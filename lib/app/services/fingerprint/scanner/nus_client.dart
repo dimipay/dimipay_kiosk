@@ -34,6 +34,7 @@ class NusClient {
 
   bool _isClosed = false;
   bool _autoBondOnConnect;
+  bool? _isFingerOn;
 
   NusClient({
     NusParser? parser,
@@ -52,6 +53,8 @@ class NusClient {
   BluetoothDevice? get device => _device;
 
   bool get isConnected => _device?.isConnected == true;
+
+  bool? get isFingerOn => _isFingerOn;
 
   set autoBondOnConnect(bool value) {
     _autoBondOnConnect = value;
@@ -317,6 +320,9 @@ class NusClient {
       _messageController.add(message);
 
       if (message case final NusStateMessage stateMessage) {
+        if (stateMessage case final NusFingerTouchStateMessage touchState) {
+          _isFingerOn = touchState.isFingerOn;
+        }
         _stateController.add(stateMessage);
       }
       if (message case final NusErrorMessage errorMessage) {

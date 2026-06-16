@@ -35,11 +35,13 @@ class PaymentPageController extends GetxController {
   bool _scannerReady = false;
   bool _isFingerOn = false;
   bool _captureRequestedForCurrentTouch = false;
+  bool _fingerOnAtEntry = false;
   bool _fingerprintLookupInProgress = false;
   bool _flowCompleted = false;
   bool _qrInProgress = false;
   Timer? _fingerprintFlowRetryTimer;
   Timer? _captureRetryTimer;
+  Timer? _fingerOffDebounceTimer;
   bool _isCountdownPaused = false;
 
   @override
@@ -50,7 +52,8 @@ class PaymentPageController extends GetxController {
     if (args != null && args is Map<String, dynamic>) {
       transactionId = args['transactionId'] ?? '';
       productItems = args['productItems'];
-      _isFingerOn = args['fingerOnAtEntry'] == true;
+      _fingerOnAtEntry = args['fingerOnAtEntry'] == true;
+      _isFingerOn = _fingerOnAtEntry;
     }
     startTimers();
     unawaited(_startFingerprintFlow());
@@ -149,6 +152,8 @@ class PaymentPageController extends GetxController {
 
     _fingerprintFlowRetryTimer?.cancel();
     _scannerClient = client;
+    _isFingerOn =
+        _isFingerOn || _fingerOnAtEntry || scannerConnectionService.isFingerOn;
 
     await _messageSub?.cancel();
     _messageSub = client.messageStream.listen((NusInMessage message) {
@@ -185,6 +190,8 @@ class PaymentPageController extends GetxController {
     }
 
     _fingerprintLookupInProgress = true;
+    _captureRequestedForCurrentTouch = false;
+    _fingerOnAtEntry = false;
     _showFingerprintMatchingUi();
     try {
       final data = await fingerprintService.getUserWithFingerprint(
@@ -192,6 +199,7 @@ class PaymentPageController extends GetxController {
         transactionId: transactionId,
         width: frame.width,
         height: frame.height,
+        bpp: frame.bpp,
       );
 
       if (_flowCompleted) return;
@@ -260,9 +268,8 @@ class PaymentPageController extends GetxController {
     }
 
     if (!_fingerprintLookupInProgress) {
-      _clearFingerprintProgressUi();
+      _captureRequestedForCurrentTouch = false;
     }
-    _captureRequestedForCurrentTouch = false;
     if (message.isBusy) {
       if (!_fingerprintLookupInProgress) {
         _showFingerprintCapturingUi();
@@ -272,6 +279,13 @@ class PaymentPageController extends GetxController {
     }
 
     _scannerReady = false;
+    if (!_fingerprintLookupInProgress) {
+      if (_isFingerOn) {
+        _showFingerprintCapturingUi();
+      } else {
+        _clearFingerprintProgressUi();
+      }
+    }
     _scheduleFingerprintFlowRetry();
   }
 
@@ -279,6 +293,8 @@ class PaymentPageController extends GetxController {
     _isFingerOn = isFingerOn;
 
     if (isFingerOn) {
+      _fingerOnAtEntry = false;
+      _fingerOffDebounceTimer?.cancel();
       if (!_fingerprintLookupInProgress) {
         _showFingerprintCapturingUi();
       }
@@ -286,16 +302,22 @@ class PaymentPageController extends GetxController {
       return;
     }
 
-    _captureRequestedForCurrentTouch = false;
-    if (!_fingerprintLookupInProgress) {
-      _clearFingerprintProgressUi();
+    _fingerOnAtEntry = false;
+    if (_captureRequestedForCurrentTouch) {
+      return;
     }
+    _fingerOffDebounceTimer?.cancel();
+    _fingerOffDebounceTimer = Timer(const Duration(milliseconds: 250), () {
+      if (!_isFingerOn && !_fingerprintLookupInProgress) {
+        _clearFingerprintProgressUi();
+      }
+    });
   }
 
   Future<void> _requestCaptureBestEffort() async {
     if (_flowCompleted ||
         !_scannerReady ||
-        !_isFingerOn ||
+        !(_isFingerOn || _fingerOnAtEntry) ||
         _captureRequestedForCurrentTouch) {
       return;
     }
@@ -306,7 +328,11 @@ class PaymentPageController extends GetxController {
       _showFingerprintCapturingUi();
     } catch (_) {
       _captureRequestedForCurrentTouch = false;
-      _clearFingerprintProgressUi();
+      if (_isFingerOn) {
+        _showFingerprintCapturingUi();
+      } else {
+        _clearFingerprintProgressUi();
+      }
       _scannerReady = false;
       _scheduleFingerprintFlowRetry();
     }
@@ -323,11 +349,14 @@ class PaymentPageController extends GetxController {
 
   Future<void> _disposeScanner({bool sendAbort = false}) async {
     _clearFingerprintProgressUi();
+    _fingerOffDebounceTimer?.cancel();
+    _fingerOffDebounceTimer = null;
     _captureRetryTimer?.cancel();
     _captureRetryTimer = null;
     _fingerprintFlowRetryTimer?.cancel();
     _fingerprintFlowRetryTimer = null;
     _isFingerOn = false;
+    _fingerOnAtEntry = false;
     _captureRequestedForCurrentTouch = false;
     if (sendAbort) {
       await _abortScannerBestEffort();
@@ -351,7 +380,11 @@ class PaymentPageController extends GetxController {
   }
 
   void _scheduleCaptureRetry() {
-    if (_flowCompleted || !_scannerReady || !_isFingerOn) {
+    if (_flowCompleted ||
+        !_scannerReady ||
+        !(_isFingerOn ||
+            _fingerOnAtEntry ||
+            _captureRequestedForCurrentTouch)) {
       return;
     }
     if (_captureRetryTimer?.isActive == true) {
