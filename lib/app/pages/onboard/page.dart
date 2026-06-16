@@ -53,8 +53,8 @@ class OnboardingPage extends GetView<OnboardPageController> {
                     const SizedBox(height: 64),
                     DPGestureDetectorWithOpacityInteraction(
                       onTap: () {
-                        // Get.toNamed(Routes.PRODUCT);
-                        controller.getProduct(input: "1202303246757");
+                        Get.toNamed(Routes.PRODUCT);
+                        // controller.getProduct(input: "1202303246757");
                       },
                       child: Text(
                         '바코드가 인식되지 않나요?',

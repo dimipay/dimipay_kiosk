@@ -66,9 +66,6 @@ class ProductPageController extends GetxController {
       addOrUpdateProductItem(firstProduct!);
     }
     await generateTransactionId();
-    if (_isFingerOn) {
-      unawaited(_navigateToFingerprintPaymentIfPossible());
-    }
     timerService.startTimer();
     unawaited(doFaceSignAction());
   }
@@ -121,8 +118,6 @@ class ProductPageController extends GetxController {
   }
 
   Future<void> _navigateToFingerprintPaymentIfPossible() async {
-    _isFingerOn = _isFingerOn || fingerprintScannerConnectionService.isFingerOn;
-
     if (_fingerprintNavigationInProgress ||
         Get.currentRoute != Routes.PRODUCT ||
         transactionId.value == null ||
@@ -147,6 +142,7 @@ class ProductPageController extends GetxController {
     } finally {
       _fingerprintNavigationInProgress = false;
       if (Get.currentRoute == Routes.PRODUCT) {
+        _isFingerOn = false;
         timerService.startTimer();
         _fingerprintConnectionWorker ??=
             ever<FingerprintScannerConnectionStatus>(
@@ -165,6 +161,7 @@ class ProductPageController extends GetxController {
     await _fingerprintStateSub?.cancel();
     _fingerprintStateSub = null;
     _fingerprintStateClient = null;
+    _isFingerOn = false;
 
     if (_isCameraInitialized && _cameraController.value.isStreamingImages) {
       try {
