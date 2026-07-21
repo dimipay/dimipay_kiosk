@@ -2,13 +2,10 @@ import 'package:dimipay_kiosk/app/pages/payment/paymeent_pending/controller.dart
 import 'package:dimipay_kiosk/app/routes/routes.dart';
 import 'package:dimipay_kiosk/app/services/fingerprint/model.dart';
 import 'package:dimipay_kiosk/app/services/kiosk/model.dart';
-import 'package:dimipay_kiosk/app/services/timer/service.dart';
 import 'package:dimipay_kiosk/app/widgets/snackbar.dart';
 import 'package:get/get.dart';
 
 class PaymentSelectPageController extends GetxController {
-  final TimerService timerService = Get.find<TimerService>();
-
   final Rx<PaymentType> paymentType = PaymentType.fingerprint.obs;
   final RxString transactionId = ''.obs;
   final RxList<ProductItem> productItems = <ProductItem>[].obs;
@@ -24,7 +21,6 @@ class PaymentSelectPageController extends GetxController {
   @override
   void onInit() {
     super.onInit();
-    timerService.stopTimer();
 
     final dynamic args = Get.arguments;
     if (args is! Map<String, dynamic>) {
@@ -73,12 +69,6 @@ class PaymentSelectPageController extends GetxController {
     if (selectedPaymentMethod.value == null && paymentMethods.isNotEmpty) {
       _setSelectedPaymentMethodIndex(0);
     }
-  }
-
-  @override
-  void onClose() {
-    timerService.startTimer();
-    super.onClose();
   }
 
   List<FingerprintPaymentMethod> _parsePaymentMethods(dynamic raw) {
@@ -139,7 +129,6 @@ class PaymentSelectPageController extends GetxController {
 
   void selectPaymentMethodAt(int index) {
     _setSelectedPaymentMethodIndex(index);
-    timerService.resetTimer();
   }
 
   void selectPaymentMethod(FingerprintPaymentMethod method) {
@@ -156,7 +145,6 @@ class PaymentSelectPageController extends GetxController {
       selectedPaymentMethodIndex.value = -1;
       selectedPaymentMethod.value = method;
     }
-    timerService.resetTimer();
   }
 
   void goBack() {

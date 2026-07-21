@@ -11,7 +11,6 @@ import 'package:dimipay_kiosk/app/services/face_sign/service.dart';
 import 'package:dimipay_kiosk/app/services/fingerprint/scanner/scanner.dart';
 import 'package:dimipay_kiosk/app/services/kiosk/model.dart';
 import 'package:dimipay_kiosk/app/services/kiosk/service.dart';
-import 'package:dimipay_kiosk/app/services/timer/service.dart';
 import 'package:dimipay_kiosk/app/services/transaction/service.dart';
 import 'package:dimipay_kiosk/app/widgets/snackbar.dart';
 import 'package:flutter/widgets.dart';
@@ -27,7 +26,6 @@ class ProductPageController extends GetxController {
   FaceSignService faceSignService = Get.find<FaceSignService>();
   FingerprintScannerConnectionService fingerprintScannerConnectionService =
       Get.find<FingerprintScannerConnectionService>();
-  TimerService timerService = Get.find<TimerService>();
 
   final RxList<ProductItem> productItems = <ProductItem>[].obs;
   final Rx<String?> transactionId = Rx<String?>(null);
@@ -38,6 +36,7 @@ class ProductPageController extends GetxController {
       Rx<FaceDetectionStatus>(FaceDetectionStatus.searching);
 
   late CameraController _cameraController;
+  bool _cameraControllerCreated = false;
   bool _isCameraInitialized = false;
   int _faceDetectionRunId = 0;
 
@@ -66,7 +65,6 @@ class ProductPageController extends GetxController {
       addOrUpdateProductItem(firstProduct!);
     }
     await generateTransactionId();
-    timerService.startTimer();
     unawaited(doFaceSignAction());
   }
 
@@ -75,8 +73,12 @@ class ProductPageController extends GetxController {
     _fingerprintConnectionWorker?.dispose();
     unawaited(_fingerprintStateSub?.cancel());
     _faceDetectionRunId++;
-    timerService.stopTimer();
-    _cameraController.dispose();
+    // 카메라가 없는 기기에서는 _initializeCamera 가 대입 전에 throw 하므로
+    // 미대입 late 필드를 dispose 하면 LateInitializationError 로 onClose 가
+    // 중단되고 그 아래 resetOTP() 가 실행되지 않는다.
+    if (_cameraControllerCreated) {
+      _cameraController.dispose();
+    }
     faceSignService.resetOTP();
     super.onClose();
   }
@@ -127,7 +129,6 @@ class ProductPageController extends GetxController {
     }
 
     _fingerprintNavigationInProgress = true;
-    timerService.stopTimer();
 
     try {
       await _suspendProductCaptureForFingerprintPayment();
@@ -143,7 +144,6 @@ class ProductPageController extends GetxController {
       _fingerprintNavigationInProgress = false;
       if (Get.currentRoute == Routes.PRODUCT) {
         _isFingerOn = false;
-        timerService.startTimer();
         _fingerprintConnectionWorker ??=
             ever<FingerprintScannerConnectionStatus>(
           fingerprintScannerConnectionService.connectionStatus,
@@ -189,6 +189,7 @@ class ProductPageController extends GetxController {
       ResolutionPreset.medium,
       enableAudio: false,
     );
+    _cameraControllerCreated = true;
 
     try {
       await _cameraController.initialize();
@@ -481,7 +482,6 @@ class ProductPageController extends GetxController {
       return;
     }
 
-    timerService.stopTimer();
 
     if (faceSignService.otp.value != null) {
       Get.toNamed(Routes.PAYMENT_PENDING, arguments: {
@@ -505,7 +505,6 @@ class ProductPageController extends GetxController {
   }
 
   Future<void> restartFaceDetection() async {
-    timerService.resetTimer();
     faceDetectionStatus.value = FaceDetectionStatus.searching;
     user = null;
     selectedPaymentMethod.value = null;
@@ -553,7 +552,6 @@ class ProductPageController extends GetxController {
     }
 
     stopFaceDetection();
-    timerService.stopTimer();
     Get.toNamed(Routes.PAYMENT_PENDING, arguments: {
       'type': PaymentType.qr,
       'transactionId': transactionId.value,
@@ -568,7 +566,6 @@ class ProductPageController extends GetxController {
       return;
     }
     stopFaceDetection();
-    timerService.stopTimer();
     Get.toNamed(
       Routes.PAYMENT,
       arguments: {
@@ -579,7 +576,6 @@ class ProductPageController extends GetxController {
   }
 
   Future<Product?> getProduct({required String barcode}) async {
-    timerService.resetTimer();
     try {
       Product data = await kioskService.getProduct(barcode: barcode);
       addOrUpdateProductItem(data);
@@ -612,7 +608,6 @@ class ProductPageController extends GetxController {
         amount: 1,
       ));
     }
-    timerService.resetTimer();
     unawaited(_navigateToFingerprintPaymentIfPossible());
   }
 
@@ -641,7 +636,6 @@ class ProductPageController extends GetxController {
       }
       checkAndNavigateBack();
     }
-    timerService.resetTimer();
   }
 
   void increaseProductItemAmount(String id) {
@@ -656,18 +650,15 @@ class ProductPageController extends GetxController {
       productItems[index] = updatedItem;
       checkAndNavigateBack();
     }
-    timerService.resetTimer();
   }
 
   void clearProductItems() {
     productItems.clear();
     checkAndNavigateBack();
-    timerService.resetTimer();
   }
 
   void updateSelectedPaymentMethod(Method newMethod) {
     selectedPaymentMethod.value = newMethod;
-    timerService.resetTimer();
   }
 
   String getLogoImagePath(String cardCode) {

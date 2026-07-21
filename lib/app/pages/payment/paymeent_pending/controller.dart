@@ -1,9 +1,7 @@
-import 'dart:async';
 import 'package:dimipay_kiosk/app/core/utils/errors.dart';
 import 'package:dimipay_kiosk/app/routes/routes.dart';
 import 'package:dimipay_kiosk/app/services/fingerprint/service.dart';
 import 'package:dimipay_kiosk/app/services/kiosk/model.dart';
-import 'package:dimipay_kiosk/app/services/timer/service.dart';
 import 'package:dimipay_kiosk/app/services/transaction/model.dart';
 import 'package:dimipay_kiosk/app/services/transaction/service.dart';
 import 'package:dimipay_kiosk/app/widgets/snackbar.dart';
@@ -14,8 +12,6 @@ enum PaymentType { qr, faceSign, fingerprint }
 class PaymentPendingPageController extends GetxController {
   TransactionService transactionService = TransactionService();
   FingerprintService fingerprintService = Get.find<FingerprintService>();
-  TimerService timerService = Get.find<TimerService>();
-  Timer? _paymentTimer;
 
   final paymentType = PaymentType.qr.obs;
   final transactionId = RxString('');
@@ -28,7 +24,6 @@ class PaymentPendingPageController extends GetxController {
   @override
   void onInit() {
     super.onInit();
-    timerService.stopTimer();
     final args = Get.arguments;
     if (args != null && args is Map<String, dynamic>) {
       paymentType.value = args['type'] ?? PaymentType.qr;
@@ -39,11 +34,7 @@ class PaymentPendingPageController extends GetxController {
       otp.value = args['otp'] ?? '';
     }
 
-    // 5초 타이머 설정
-    _paymentTimer = Timer(const Duration(seconds: 10), () {
-      DPAlertModal.open('결제 시간이 초과되었습니다.');
-      Get.offAllNamed(Routes.ONBOARDING);
-    });
+    // 10초 데드라인은 IdlePolicies.byRoute 의 Routes.PAYMENT_PENDING 이 담당한다.
 
     if (paymentType.value == PaymentType.qr) {
       startQRPayment();
@@ -54,11 +45,20 @@ class PaymentPendingPageController extends GetxController {
     }
   }
 
-  @override
-  void onClose() {
-    timerService.stopTimer();
-    _paymentTimer?.cancel(); // 타이머 취소
-    super.onClose();
+  /// 데드라인이 이미 온보딩으로 보내버린 뒤 도착한 늦은 HTTP 응답이
+  /// 폐기된 컨트롤러에서 결과 화면으로 내비게이션하는 것을 막는다.
+  bool get _isStillOnPendingRoute =>
+      !isClosed && Get.currentRoute == Routes.PAYMENT_PENDING;
+
+  void _finishSuccess() {
+    if (!_isStillOnPendingRoute) return;
+    Get.offAndToNamed(Routes.PAYMENT_SUCCESS);
+  }
+
+  void _finishFailure(String message) {
+    if (!_isStillOnPendingRoute) return;
+    DPAlertModal.open(message);
+    Get.offAndToNamed(Routes.PAYMENT_FAILED);
   }
 
   List<Map<String, dynamic>> _formatProductList() {
@@ -75,29 +75,22 @@ class PaymentPendingPageController extends GetxController {
           formattedProductList: _formatProductList());
 
       if (result.status == 'CONFIRMED') {
-        Get.offAndToNamed(Routes.PAYMENT_SUCCESS);
+        _finishSuccess();
       } else {
-        DPAlertModal.open(result.message);
-        Get.offAndToNamed(Routes.PAYMENT_FAILED);
+        _finishFailure(result.message);
       }
     } on NoTransactionIdFoundException catch (e) {
-      DPAlertModal.open(e.message);
-      Get.offAndToNamed(Routes.PAYMENT_FAILED);
+      _finishFailure(e.message);
     } on ForbiddenUserException catch (e) {
-      DPAlertModal.open(e.message);
-      Get.offAndToNamed(Routes.PAYMENT_FAILED);
+      _finishFailure(e.message);
     } on WrongPayTokenException catch (e) {
-      DPAlertModal.open(e.message);
-      Get.offAndToNamed(Routes.PAYMENT_FAILED);
+      _finishFailure(e.message);
     } on UnknownProductException catch (e) {
-      DPAlertModal.open(e.message);
-      Get.offAndToNamed(Routes.PAYMENT_FAILED);
+      _finishFailure(e.message);
     } on FailedToCancelTransactionException catch (e) {
-      DPAlertModal.open(e.message);
-      Get.offAndToNamed(Routes.PAYMENT_FAILED);
+      _finishFailure(e.message);
     } on UnknownException catch (e) {
-      DPAlertModal.open(e.message);
-      Get.offAndToNamed(Routes.PAYMENT_FAILED);
+      _finishFailure(e.message);
     }
   }
 
@@ -110,28 +103,22 @@ class PaymentPendingPageController extends GetxController {
           formattedProductList: _formatProductList());
 
       if (result.status == 'CONFIRMED') {
-        Get.offAndToNamed(Routes.PAYMENT_SUCCESS);
+        _finishSuccess();
       } else {
-        DPAlertModal.open(result.message);
-        Get.offAndToNamed(Routes.PAYMENT_FAILED);
+        _finishFailure(result.message);
       }
     } on NoTransactionIdFoundException catch (e) {
-      DPAlertModal.open(e.message);
-      Get.offAndToNamed(Routes.PAYMENT_FAILED);
+      _finishFailure(e.message);
     } on InvalidOTPException catch (e) {
-      DPAlertModal.open(e.message);
-      Get.offAndToNamed(Routes.PAYMENT_FAILED);
+      _finishFailure(e.message);
     } on ForbiddenUserException catch (e) {
-      DPAlertModal.open(e.message);
-      Get.offAndToNamed(Routes.PAYMENT_FAILED);
+      _finishFailure(e.message);
     } on UnknownProductException catch (e) {
-      DPAlertModal.open(e.message);
-      Get.offAndToNamed(Routes.PAYMENT_FAILED);
+      _finishFailure(e.message);
     } on FailedToCancelTransactionException catch (e) {
-      DPAlertModal.open(e.message);
-      Get.offAndToNamed(Routes.PAYMENT_FAILED);
+      _finishFailure(e.message);
     } on UnknownException catch (e) {
-      DPAlertModal.open(e.message);
+      _finishFailure(e.message);
     }
   }
 
@@ -146,29 +133,22 @@ class PaymentPendingPageController extends GetxController {
       );
 
       if (result.status == 'CONFIRMED') {
-        Get.offAndToNamed(Routes.PAYMENT_SUCCESS);
+        _finishSuccess();
       } else {
-        DPAlertModal.open(result.message);
-        Get.offAndToNamed(Routes.PAYMENT_FAILED);
+        _finishFailure(result.message);
       }
     } on NoTransactionIdFoundException catch (e) {
-      DPAlertModal.open(e.message);
-      Get.offAndToNamed(Routes.PAYMENT_FAILED);
+      _finishFailure(e.message);
     } on InvalidFingerprintOtpException catch (e) {
-      DPAlertModal.open(e.message);
-      Get.offAndToNamed(Routes.PAYMENT_FAILED);
+      _finishFailure(e.message);
     } on ForbiddenUserException catch (e) {
-      DPAlertModal.open(e.message);
-      Get.offAndToNamed(Routes.PAYMENT_FAILED);
+      _finishFailure(e.message);
     } on DisabledProductException catch (e) {
-      DPAlertModal.open(e.message);
-      Get.offAndToNamed(Routes.PAYMENT_FAILED);
+      _finishFailure(e.message);
     } on FailedToCancelTransactionException catch (e) {
-      DPAlertModal.open(e.message);
-      Get.offAndToNamed(Routes.PAYMENT_FAILED);
+      _finishFailure(e.message);
     } on UnknownException catch (e) {
-      DPAlertModal.open(e.message);
-      Get.offAndToNamed(Routes.PAYMENT_FAILED);
+      _finishFailure(e.message);
     }
   }
 }

@@ -11,10 +11,18 @@ import 'package:dimipay_kiosk/app/routes/routes.dart';
 import 'package:dimipay_kiosk/app/routes/pages.dart';
 
 import 'app/core/utils/logger.dart';
+import 'package:dimipay_kiosk/app/services/idle/route_observer.dart';
+import 'package:dimipay_kiosk/app/widgets/idle_scope.dart';
 
 String getInitialRoute({bool debug = false}) {
   return debug ? Routes.TEST : Routes.ONBOARDING;
 }
+
+/// 루트 Obx 밖에 둔다. 테마 변경으로 GetMaterialApp 이 통째로 리빌드될 때
+/// 새 옵저버 인스턴스가 생기면 자체 라우트 스택이 비워져 정책 해석이 깨진다.
+final List<NavigatorObserver> _appNavigatorObservers = <NavigatorObserver>[
+  IdleRouteObserver(),
+];
 
 void main() {
   runZonedGuarded(() async {
@@ -24,11 +32,12 @@ void main() {
             () {
           ThemeService themeService = Get.find<ThemeService>();
           return GetMaterialApp(
+            navigatorObservers: _appNavigatorObservers,
             builder: (context, child) {
               return MediaQuery(
                 data: MediaQuery.of(context)
                     .copyWith(textScaler: TextScaler.noScaling),
-                child: child!,
+                child: IdleScope(child: child!),
               );
             },
             title: '디미페이 키오스크',

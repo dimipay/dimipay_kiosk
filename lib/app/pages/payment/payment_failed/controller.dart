@@ -1,16 +1,16 @@
-import 'package:dimipay_kiosk/app/services/timer/service.dart';
 import 'package:get/get.dart';
 import 'package:audioplayers/audioplayers.dart';
 
+/// 이 화면에는 의도적으로 자동 복귀 타이머가 없다.
+/// 직원이 실패 원인을 확인할 때까지 유지되며, 탈출구는 page.dart 의 수동 탭이다.
+/// (IdlePolicies.byRoute 의 Routes.PAYMENT_FAILED 참고)
 class PaymentFailedPageController extends GetxController {
-  TimerService timerService = Get.find<TimerService>();
   final AudioPlayer audioPlayer = AudioPlayer();
 
   @override
   void onInit() {
-    timerService.stopTimer();
-    _playErrorSound();
     super.onInit();
+    _playErrorSound();
   }
 
   Future<void> _playErrorSound() async {
@@ -19,7 +19,6 @@ class PaymentFailedPageController extends GetxController {
 
   @override
   void onClose() {
-    timerService.startTimer();
     audioPlayer.dispose();
     super.onClose();
   }

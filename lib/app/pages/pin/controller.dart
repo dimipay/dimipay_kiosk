@@ -8,7 +8,6 @@ import 'package:dimipay_kiosk/app/services/auth/service.dart';
 import 'package:dimipay_kiosk/app/services/face_sign/service.dart';
 import 'package:dimipay_kiosk/app/services/fingerprint/service.dart';
 import 'package:dimipay_kiosk/app/services/fingerprint/scanner/scanner.dart';
-import 'package:dimipay_kiosk/app/services/timer/service.dart';
 import 'package:dimipay_kiosk/app/widgets/snackbar.dart';
 import 'package:get/get.dart';
 
@@ -23,7 +22,6 @@ class PinPageController extends GetxController {
   FingerprintService fingerprintService = Get.find<FingerprintService>();
   FingerprintScannerConnectionService scannerConnectionService =
       Get.find<FingerprintScannerConnectionService>();
-  TimerService timerService = Get.find<TimerService>();
 
   final PinPageType pinPageType =
       Get.arguments?['pinPageType'] ?? PinPageType.login;
@@ -64,7 +62,6 @@ class PinPageController extends GetxController {
     _shufleList();
     if (pinPageType == PinPageType.facesign) {
       _isFingerOn = Get.arguments?['fingerOnAtEntry'] == true;
-      timerService.stopTimer();
       unawaited(_startFingerprintFlow());
     }
     super.onInit();
@@ -78,7 +75,6 @@ class PinPageController extends GetxController {
       _captureRetryTimer?.cancel();
       _fingerOffDebounceTimer?.cancel();
       unawaited(_disposeScanner(sendAbort: !_authCompleted));
-      timerService.startTimer();
     }
     super.onClose();
   }
