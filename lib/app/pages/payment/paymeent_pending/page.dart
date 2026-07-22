@@ -1,10 +1,10 @@
 import 'package:dimipay_design_kit/interfaces/dimipay_colors.dart';
 import 'package:dimipay_design_kit/interfaces/dimipay_typography.dart';
-import 'package:dimipay_kiosk/app/pages/payment/payment_failed/controller.dart';
+import 'package:dimipay_kiosk/app/pages/payment/paymeent_pending/controller.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
-class PaymentPendingPage extends GetView<PaymentFailedPageController> {
+class PaymentPendingPage extends GetView<PaymentPendingPageController> {
   const PaymentPendingPage({super.key});
 
   @override

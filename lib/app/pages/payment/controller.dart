@@ -1,9 +1,8 @@
 import 'package:dimipay_kiosk/app/core/utils/errors.dart';
-import 'package:dimipay_kiosk/app/pages/payment/paymeent_pending/controller.dart';
+import 'package:dimipay_kiosk/app/services/checkout/session.dart';
 import 'package:dimipay_kiosk/app/services/fingerprint/scanner/scanner.dart';
 import 'package:dimipay_kiosk/app/services/fingerprint/progress_state.dart';
 import 'package:dimipay_kiosk/app/services/fingerprint/service.dart';
-import 'package:dimipay_kiosk/app/services/kiosk/model.dart';
 import 'package:dimipay_kiosk/app/services/idle/service.dart';
 import 'package:dimipay_kiosk/app/widgets/snackbar.dart';
 import 'package:flutter/foundation.dart';
@@ -14,15 +13,12 @@ import 'package:dimipay_kiosk/app/routes/routes.dart';
 
 class PaymentPageController extends GetxController {
   final IdleService idle = Get.find<IdleService>();
+  final CheckoutSession checkout = Get.find<CheckoutSession>();
   FingerprintService fingerprintService = Get.find<FingerprintService>();
   FingerprintScannerConnectionService scannerConnectionService =
       Get.find<FingerprintScannerConnectionService>();
 
   final fingerprintProgressState = FingerprintProgressState.idle.obs;
-
-  String transactionId = '';
-  List<ProductItem> productItems = <ProductItem>[];
-  String dpToken = '';
 
   NusClient? _scannerClient;
   StreamSubscription<FingerprintFrame>? _frameSub;
@@ -38,16 +34,14 @@ class PaymentPageController extends GetxController {
   Timer? _captureRetryTimer;
   Timer? _fingerOffDebounceTimer;
 
+  String get transactionId => checkout.transactionId.value ?? '';
+
   @override
   void onInit() {
     super.onInit();
-    final args = Get.arguments;
-    if (args != null && args is Map<String, dynamic>) {
-      transactionId = args['transactionId'] ?? '';
-      productItems = args['productItems'];
-      _fingerOnAtEntry = args['fingerOnAtEntry'] == true;
-      _isFingerOn = _fingerOnAtEntry;
-    }
+    _fingerOnAtEntry = checkout.fingerOnAtEntry;
+    _isFingerOn = _fingerOnAtEntry;
+    checkout.fingerOnAtEntry = false;
     unawaited(_startFingerprintFlow());
   }
 
@@ -60,16 +54,12 @@ class PaymentPageController extends GetxController {
     _clearFingerprintProgressUi();
     await _disposeScanner(sendAbort: true);
 
-    Get.offAndToNamed(Routes.PAYMENT_PENDING, arguments: {
-      'type': PaymentType.qr,
-      'transactionId': transactionId,
-      'productItems': productItems,
-      'dpToken': dpToken,
-    });
+    checkout.prepareQrPayment();
+    Get.offAndToNamed(Routes.PAYMENT_PENDING);
   }
 
   void setDPToken({required String barcode}) {
-    dpToken = barcode;
+    checkout.setDpToken(barcode);
     unawaited(payQR());
   }
 
@@ -184,23 +174,14 @@ class PaymentPageController extends GetxController {
               ? data.mainPaymentMethodId!
               : data.methods.first.id;
 
-      Get.offNamed(
-        Routes.PAYMENT_SELECT,
-        arguments: {
-          'type': PaymentType.fingerprint,
-          'transactionId': transactionId,
-          'productItems': productItems,
-          'otp': data.paymentOtp,
-          'paymentMethodId': paymentMethodId,
-          'paymentMethods': data.methods,
-          'fallbackRoute': Routes.PAYMENT,
-          'fallbackArguments': {
-            'transactionId': transactionId,
-            'productItems': productItems,
-            'fingerOnAtEntry': false,
-          },
-        },
+      checkout.prepareFingerprintPayment(
+        paymentOtp: data.paymentOtp!,
+        methods: data.methods,
+        initialMethodId: paymentMethodId,
+        fallback: Routes.PAYMENT,
       );
+
+      Get.offNamed(Routes.PAYMENT_SELECT);
     } on NoMatchedFingerprintUserException catch (e) {
       if (_flowCompleted) {
         return;

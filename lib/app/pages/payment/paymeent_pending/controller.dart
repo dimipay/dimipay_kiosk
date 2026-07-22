@@ -1,47 +1,31 @@
 import 'package:dimipay_kiosk/app/core/utils/errors.dart';
 import 'package:dimipay_kiosk/app/routes/routes.dart';
+import 'package:dimipay_kiosk/app/services/checkout/session.dart';
 import 'package:dimipay_kiosk/app/services/fingerprint/service.dart';
-import 'package:dimipay_kiosk/app/services/kiosk/model.dart';
 import 'package:dimipay_kiosk/app/services/transaction/model.dart';
 import 'package:dimipay_kiosk/app/services/transaction/service.dart';
 import 'package:dimipay_kiosk/app/widgets/snackbar.dart';
 import 'package:get/get.dart';
 
-enum PaymentType { qr, faceSign, fingerprint }
-
 class PaymentPendingPageController extends GetxController {
-  TransactionService transactionService = TransactionService();
+  final CheckoutSession checkout = Get.find<CheckoutSession>();
+  TransactionService transactionService = Get.find<TransactionService>();
   FingerprintService fingerprintService = Get.find<FingerprintService>();
-
-  final paymentType = PaymentType.qr.obs;
-  final transactionId = RxString('');
-  final productItems = RxList<ProductItem>([]);
-  final dpToken = RxString('');
-
-  final paymentMethodId = RxString('');
-  final otp = RxString('');
 
   @override
   void onInit() {
     super.onInit();
-    final args = Get.arguments;
-    if (args != null && args is Map<String, dynamic>) {
-      paymentType.value = args['type'] ?? PaymentType.qr;
-      transactionId.value = args['transactionId'] ?? '';
-      productItems.value = args['productItems'];
-      dpToken.value = args['dpToken'] ?? '';
-      paymentMethodId.value = args['paymentMethodId'] ?? '';
-      otp.value = args['otp'] ?? '';
-    }
 
     // 10초 데드라인은 IdlePolicies.byRoute 의 Routes.PAYMENT_PENDING 이 담당한다.
-
-    if (paymentType.value == PaymentType.qr) {
-      startQRPayment();
-    } else if (paymentType.value == PaymentType.faceSign) {
-      startFaceSignPayment();
-    } else if (paymentType.value == PaymentType.fingerprint) {
-      startFingerprintPayment();
+    switch (checkout.paymentType.value) {
+      case PaymentType.qr:
+        startQRPayment();
+      case PaymentType.faceSign:
+        startFaceSignPayment();
+      case PaymentType.fingerprint:
+        startFingerprintPayment();
+      case null:
+        _finishFailure('결제 정보가 없습니다.');
     }
   }
 
@@ -52,6 +36,7 @@ class PaymentPendingPageController extends GetxController {
 
   void _finishSuccess() {
     if (!_isStillOnPendingRoute) return;
+    checkout.clear();
     Get.offAndToNamed(Routes.PAYMENT_SUCCESS);
   }
 
@@ -61,18 +46,13 @@ class PaymentPendingPageController extends GetxController {
     Get.offAndToNamed(Routes.PAYMENT_FAILED);
   }
 
-  List<Map<String, dynamic>> _formatProductList() {
-    return productItems
-        .map((product) => {"id": product.id, "amount": product.amount})
-        .toList();
-  }
-
   Future<void> startQRPayment() async {
     try {
       TransactionResult result = await transactionService.payQR(
-          transactionId: transactionId.value,
-          dpToken: dpToken.value,
-          formattedProductList: _formatProductList());
+        transactionId: checkout.transactionId.value ?? '',
+        dpToken: checkout.dpToken.value ?? '',
+        formattedProductList: checkout.formattedProductList,
+      );
 
       if (result.status == 'CONFIRMED') {
         _finishSuccess();
@@ -97,10 +77,11 @@ class PaymentPendingPageController extends GetxController {
   Future<void> startFaceSignPayment() async {
     try {
       TransactionResult result = await transactionService.payFaceSign(
-          transactionId: transactionId.value,
-          otp: otp.value,
-          paymentMethodId: paymentMethodId.value,
-          formattedProductList: _formatProductList());
+        transactionId: checkout.transactionId.value ?? '',
+        otp: checkout.otp.value ?? '',
+        paymentMethodId: checkout.paymentMethodId.value ?? '',
+        formattedProductList: checkout.formattedProductList,
+      );
 
       if (result.status == 'CONFIRMED') {
         _finishSuccess();
@@ -126,10 +107,10 @@ class PaymentPendingPageController extends GetxController {
     try {
       TransactionResult result =
           await fingerprintService.approveFingerprintPayment(
-        transactionId: transactionId.value,
-        paymentOtp: otp.value,
-        paymentMethodId: paymentMethodId.value,
-        formattedProductList: _formatProductList(),
+        transactionId: checkout.transactionId.value ?? '',
+        paymentOtp: checkout.otp.value ?? '',
+        paymentMethodId: checkout.paymentMethodId.value ?? '',
+        formattedProductList: checkout.formattedProductList,
       );
 
       if (result.status == 'CONFIRMED') {

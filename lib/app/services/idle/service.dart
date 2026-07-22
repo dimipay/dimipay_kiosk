@@ -1,8 +1,7 @@
 import 'dart:async';
 
 import 'package:dimipay_kiosk/app/routes/routes.dart';
-import 'package:dimipay_kiosk/app/services/face_sign/service.dart';
-import 'package:dimipay_kiosk/app/services/fingerprint/service.dart';
+import 'package:dimipay_kiosk/app/services/checkout/session.dart';
 import 'package:dimipay_kiosk/app/services/idle/policy.dart';
 import 'package:dimipay_kiosk/app/widgets/snackbar.dart';
 import 'package:flutter/services.dart';
@@ -170,14 +169,10 @@ class IdleService extends GetxService with WidgetsBindingObserver {
     Get.offAllNamed(Routes.ONBOARDING);
   }
 
-  /// FingerprintService 는 permanent: true 라서, 지우지 않으면 결제 OTP 가
-  /// 다음 고객 세션까지 살아남는다.
+  /// CheckoutSession / OTP 가 다음 고객 세션까지 살아남지 않도록 비운다.
   void _clearVolatileCredentials() {
-    if (Get.isRegistered<FingerprintService>()) {
-      Get.find<FingerprintService>().resetPaymentOtp();
-    }
-    if (Get.isRegistered<FaceSignService>()) {
-      Get.find<FaceSignService>().resetOTP();
+    if (Get.isRegistered<CheckoutSession>()) {
+      Get.find<CheckoutSession>().clear();
     }
   }
 }

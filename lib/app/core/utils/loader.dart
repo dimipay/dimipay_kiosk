@@ -1,6 +1,7 @@
 import 'package:dimipay_kiosk/app/provider/api.dart';
 import 'package:dimipay_kiosk/app/provider/api_interface.dart';
 import 'package:dimipay_kiosk/app/services/auth/service.dart';
+import 'package:dimipay_kiosk/app/services/checkout/session.dart';
 import 'package:dimipay_kiosk/app/services/fingerprint/service.dart';
 import 'package:dimipay_kiosk/app/services/fingerprint/scanner/connection_service.dart';
 import 'package:dimipay_kiosk/app/services/theme/service.dart';
@@ -38,6 +39,7 @@ class AppLoader {
     Get.lazyPut<SecureApiProvider>(() => ProdSecureApiProvider());
     await Get.putAsync(AuthService().init);
     Get.put(FingerprintService(), permanent: true);
+    Get.put(CheckoutSession(), permanent: true);
     await Get.putAsync(ThemeService().init);
     await Get.putAsync(FingerprintScannerConnectionService().init);
 
