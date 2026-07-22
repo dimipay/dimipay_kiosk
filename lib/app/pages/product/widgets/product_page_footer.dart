@@ -80,11 +80,12 @@ class ProductPageFooter extends GetView<ProductPageController> {
               )
             ],
           ),
-          Obx(() {
+            Obx(() {
             final hasPaymentMethods =
                 controller.user?.paymentMethods.methods.isNotEmpty ?? false;
-            if (controller.isPaymentMethodSelectable.value &&
-                hasPaymentMethods) {
+            // faceDetectionStatus 구독용 읽기
+            final bool selectable = controller.isPaymentMethodSelectable;
+            if (selectable && hasPaymentMethods) {
               return _buildPaymentMethodSelection(
                   context, colorTheme, textTheme);
             } else {

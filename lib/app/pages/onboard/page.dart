@@ -9,7 +9,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
 
-import 'package:dimipay_kiosk/app/routes/routes.dart';
 import 'package:dimipay_kiosk/app/widgets/button.dart';
 
 class OnboardingPage extends GetView<OnboardPageController> {
@@ -53,8 +52,7 @@ class OnboardingPage extends GetView<OnboardPageController> {
                     const SizedBox(height: 64),
                     DPGestureDetectorWithOpacityInteraction(
                       onTap: () {
-                        Get.toNamed(Routes.PRODUCT);
-                        // controller.getProduct(input: "1202303246757");
+                        controller.startEmptyProductSession();
                       },
                       child: Text(
                         '바코드가 인식되지 않나요?',

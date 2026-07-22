@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:dimipay_kiosk/app/core/utils/errors.dart';
-import 'package:dimipay_kiosk/app/pages/payment/paymeent_pending/controller.dart';
 import 'package:dimipay_kiosk/app/routes/routes.dart';
+import 'package:dimipay_kiosk/app/services/checkout/session.dart';
 import 'package:dimipay_kiosk/app/services/fingerprint/progress_state.dart';
 import 'package:dimipay_kiosk/app/services/auth/service.dart';
 import 'package:dimipay_kiosk/app/services/face_sign/service.dart';
@@ -22,15 +22,17 @@ class PinPageController extends GetxController {
   FingerprintService fingerprintService = Get.find<FingerprintService>();
   FingerprintScannerConnectionService scannerConnectionService =
       Get.find<FingerprintScannerConnectionService>();
+  final CheckoutSession checkout = Get.find<CheckoutSession>();
 
-  final PinPageType pinPageType =
-      Get.arguments?['pinPageType'] ?? PinPageType.login;
+  final PinPageType pinPageType = _resolvePinPageType();
 
-  final PaymentType? paymentType = Get.arguments?['type'];
-  final String? transactionId = Get.arguments?['transactionId'];
-  final List<dynamic>? productItems = Get.arguments?['productItems'];
-  final String? paymentPinAuthURL = Get.arguments?['paymentPinAuthURL'];
-  final String? paymentMethodId = Get.arguments?['paymentMethodId'];
+  static PinPageType _resolvePinPageType() {
+    final Object? args = Get.arguments;
+    if (args is Map && args['pinPageType'] is PinPageType) {
+      return args['pinPageType'] as PinPageType;
+    }
+    return PinPageType.login;
+  }
 
   final Rx<List<int>> _nums = Rx([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
 
@@ -57,11 +59,17 @@ class PinPageController extends GetxController {
   Timer? _captureRetryTimer;
   Timer? _fingerOffDebounceTimer;
 
+  String? get transactionId => checkout.transactionId.value;
+  String? get paymentPinAuthURL => checkout.paymentPinAuthURL.value;
+  String? get paymentMethodId =>
+      checkout.facePaymentMethodId.value ?? checkout.paymentMethodId.value;
+
   @override
   void onInit() {
     _shufleList();
     if (pinPageType == PinPageType.facesign) {
-      _isFingerOn = Get.arguments?['fingerOnAtEntry'] == true;
+      _isFingerOn = checkout.fingerOnAtEntry;
+      checkout.fingerOnAtEntry = false;
       unawaited(_startFingerprintFlow());
     }
     super.onInit();
@@ -133,6 +141,10 @@ class PinPageController extends GetxController {
 
   Future<void> payFaceSign() async {
     if (_authCompleted) return;
+    if (transactionId == null || paymentPinAuthURL == null) {
+      DPAlertModal.open('결제 정보가 없습니다.');
+      return;
+    }
     try {
       await faceSignService.getFaceSignOTP(
         transactionId: transactionId!,
@@ -141,13 +153,12 @@ class PinPageController extends GetxController {
       );
       _authCompleted = true;
       await _abortScannerBestEffort();
-      Get.offNamed(Routes.PAYMENT_PENDING, arguments: {
-        'type': paymentType,
-        'transactionId': transactionId,
-        'productItems': productItems,
-        'paymentMethodId': paymentMethodId,
-        'otp': faceSignService.otp.value,
-      });
+      checkout.prepareFaceSignPayment(
+        methodId: paymentMethodId ?? '',
+        faceOtp: faceSignService.otp.value,
+        pinAuthURL: paymentPinAuthURL,
+      );
+      Get.offNamed(Routes.PAYMENT_PENDING);
     } on InvalidUserTokenException catch (e) {
       DPAlertModal.open(e.message);
     } on PaymentPinNotMatchException catch (e) {
@@ -238,32 +249,18 @@ class PinPageController extends GetxController {
       _authCompleted = true;
       await _abortScannerBestEffort();
 
-      final String paymentMethodId =
-          data.mainPaymentMethodId?.isNotEmpty == true
-              ? data.mainPaymentMethodId!
-              : data.methods.first.id;
+      final String methodId = data.mainPaymentMethodId?.isNotEmpty == true
+          ? data.mainPaymentMethodId!
+          : data.methods.first.id;
 
-      Get.offNamed(
-        Routes.PAYMENT_SELECT,
-        arguments: {
-          'type': PaymentType.fingerprint,
-          'transactionId': transactionId,
-          'productItems': productItems,
-          'otp': data.paymentOtp,
-          'paymentMethodId': paymentMethodId,
-          'paymentMethods': data.methods,
-          'fallbackRoute': Routes.PIN,
-          'fallbackArguments': {
-            'pinPageType': PinPageType.facesign,
-            'type': paymentType,
-            'transactionId': transactionId,
-            'productItems': productItems,
-            'paymentPinAuthURL': paymentPinAuthURL,
-            'paymentMethodId': paymentMethodId,
-            'fingerOnAtEntry': false,
-          },
-        },
+      checkout.prepareFingerprintPayment(
+        paymentOtp: data.paymentOtp!,
+        methods: data.methods,
+        initialMethodId: methodId,
+        fallback: Routes.PIN,
       );
+
+      Get.offNamed(Routes.PAYMENT_SELECT);
     } on NoMatchedFingerprintUserException catch (e) {
       _clearFingerprintProgressUi();
       DPAlertModal.open(
