@@ -1,10 +1,11 @@
 import 'package:dimipay_kiosk/app/provider/api.dart';
 import 'package:dimipay_kiosk/app/provider/api_interface.dart';
 import 'package:dimipay_kiosk/app/services/auth/service.dart';
+import 'package:dimipay_kiosk/app/services/checkout/session.dart';
 import 'package:dimipay_kiosk/app/services/fingerprint/service.dart';
 import 'package:dimipay_kiosk/app/services/fingerprint/scanner/connection_service.dart';
 import 'package:dimipay_kiosk/app/services/theme/service.dart';
-import 'package:dimipay_kiosk/app/services/timer/service.dart';
+import 'package:dimipay_kiosk/app/services/idle/service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:flutter/services.dart';
@@ -38,10 +39,11 @@ class AppLoader {
     Get.lazyPut<SecureApiProvider>(() => ProdSecureApiProvider());
     await Get.putAsync(AuthService().init);
     Get.put(FingerprintService(), permanent: true);
+    Get.put(CheckoutSession(), permanent: true);
     await Get.putAsync(ThemeService().init);
     await Get.putAsync(FingerprintScannerConnectionService().init);
 
-    Get.put(TimerService());
+    await Get.putAsync(IdleService().init, permanent: true);
 
     await initializeDateFormatting('ko_KR');
 

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:dimipay_kiosk/app/core/utils/errors.dart';
 import 'package:dimipay_kiosk/app/routes/routes.dart';
 import 'package:dimipay_kiosk/app/services/auth/service.dart';
+import 'package:dimipay_kiosk/app/services/checkout/session.dart';
 import 'package:dimipay_kiosk/app/services/fingerprint/scanner/connection_service.dart';
 import 'package:dimipay_kiosk/app/services/kiosk/model.dart';
 import 'package:dimipay_kiosk/app/services/kiosk/service.dart';
@@ -12,6 +13,7 @@ import 'dart:io';
 class OnboardPageController extends GetxController {
   AuthService authService = Get.find<AuthService>();
   KioskService kioskService = Get.find<KioskService>();
+  CheckoutSession checkout = Get.find<CheckoutSession>();
   FingerprintScannerConnectionService fingerprintScannerService =
       Get.find<FingerprintScannerConnectionService>();
 
@@ -47,7 +49,8 @@ class OnboardPageController extends GetxController {
   Future<Product?> getProduct({required String input}) async {
     try {
       Product data = await kioskService.getProduct(barcode: input);
-      Get.offAllNamed(Routes.PRODUCT, arguments: data);
+      checkout.begin(firstProduct: data);
+      Get.offAllNamed(Routes.PRODUCT);
       return data;
     } on ProductNotFoundException catch (e) {
       DPAlertModal.open(e.message);
@@ -58,6 +61,11 @@ class OnboardPageController extends GetxController {
       healthAreaStatus.value = HealthStatus.failed();
     }
     return null;
+  }
+
+  void startEmptyProductSession() {
+    checkout.begin();
+    Get.toNamed(Routes.PRODUCT);
   }
 
   void _startPeriodicHealthCheck() {

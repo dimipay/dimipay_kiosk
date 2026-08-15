@@ -2,16 +2,16 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
+import 'package:dimipay_kiosk/app/core/utils/card_logo.dart';
 import 'package:dimipay_kiosk/app/core/utils/errors.dart';
-import 'package:dimipay_kiosk/app/pages/payment/paymeent_pending/controller.dart';
 import 'package:dimipay_kiosk/app/pages/pin/controller.dart';
 import 'package:dimipay_kiosk/app/routes/routes.dart';
+import 'package:dimipay_kiosk/app/services/checkout/session.dart';
 import 'package:dimipay_kiosk/app/services/face_sign/model.dart';
 import 'package:dimipay_kiosk/app/services/face_sign/service.dart';
 import 'package:dimipay_kiosk/app/services/fingerprint/scanner/scanner.dart';
 import 'package:dimipay_kiosk/app/services/kiosk/model.dart';
 import 'package:dimipay_kiosk/app/services/kiosk/service.dart';
-import 'package:dimipay_kiosk/app/services/timer/service.dart';
 import 'package:dimipay_kiosk/app/services/transaction/service.dart';
 import 'package:dimipay_kiosk/app/widgets/snackbar.dart';
 import 'package:flutter/widgets.dart';
@@ -21,23 +21,22 @@ import 'package:image/image.dart' as img;
 enum FaceDetectionStatus { searching, detected, failed }
 
 class ProductPageController extends GetxController {
-  final Product? firstProduct = Get.arguments;
+  final CheckoutSession checkout = Get.find<CheckoutSession>();
   KioskService kioskService = Get.find<KioskService>();
   TransactionService transactionService = Get.find<TransactionService>();
   FaceSignService faceSignService = Get.find<FaceSignService>();
   FingerprintScannerConnectionService fingerprintScannerConnectionService =
       Get.find<FingerprintScannerConnectionService>();
-  TimerService timerService = Get.find<TimerService>();
 
-  final RxList<ProductItem> productItems = <ProductItem>[].obs;
-  final Rx<String?> transactionId = Rx<String?>(null);
-  late String dpToken;
+  RxList<ProductItem> get productItems => checkout.productItems;
+  RxnString get transactionId => checkout.transactionId;
   User? user;
 
   final Rx<FaceDetectionStatus> faceDetectionStatus =
       Rx<FaceDetectionStatus>(FaceDetectionStatus.searching);
 
   late CameraController _cameraController;
+  bool _cameraControllerCreated = false;
   bool _isCameraInitialized = false;
   int _faceDetectionRunId = 0;
 
@@ -48,25 +47,27 @@ class ProductPageController extends GetxController {
   bool _isFingerOn = false;
   bool _fingerprintNavigationInProgress = false;
 
-  RxBool get isPaymentMethodSelectable =>
-      (faceDetectionStatus.value == FaceDetectionStatus.detected &&
-              user != null)
-          .obs;
+  bool get isPaymentMethodSelectable =>
+      faceDetectionStatus.value == FaceDetectionStatus.detected && user != null;
 
   @override
   void onInit() async {
     super.onInit();
+    if (!checkout.isOpen) {
+      final Object? args = Get.arguments;
+      checkout.begin(firstProduct: args is Product ? args : null);
+    }
     unawaited(_bindFingerprintStateStream());
     _fingerprintConnectionWorker = ever<FingerprintScannerConnectionStatus>(
       fingerprintScannerConnectionService.connectionStatus,
       (_) => unawaited(_bindFingerprintStateStream()),
     );
     await _initializeCamera();
-    if (firstProduct != null) {
-      addOrUpdateProductItem(firstProduct!);
+    if (checkout.transactionId.value == null) {
+      await generateTransactionId();
+    } else {
+      unawaited(_navigateToFingerprintPaymentIfPossible());
     }
-    await generateTransactionId();
-    timerService.startTimer();
     unawaited(doFaceSignAction());
   }
 
@@ -75,9 +76,12 @@ class ProductPageController extends GetxController {
     _fingerprintConnectionWorker?.dispose();
     unawaited(_fingerprintStateSub?.cancel());
     _faceDetectionRunId++;
-    timerService.stopTimer();
-    _cameraController.dispose();
-    faceSignService.resetOTP();
+    // 카메라가 없는 기기에서는 _initializeCamera 가 대입 전에 throw 하므로
+    // 미대입 late 필드를 dispose 하면 LateInitializationError 로 onClose 가
+    // 중단된다.
+    if (_cameraControllerCreated) {
+      _cameraController.dispose();
+    }
     super.onClose();
   }
 
@@ -127,23 +131,15 @@ class ProductPageController extends GetxController {
     }
 
     _fingerprintNavigationInProgress = true;
-    timerService.stopTimer();
 
     try {
       await _suspendProductCaptureForFingerprintPayment();
-      await Get.toNamed(
-        Routes.PAYMENT,
-        arguments: {
-          'transactionId': transactionId.value,
-          'productItems': productItems,
-          'fingerOnAtEntry': true,
-        },
-      );
+      checkout.fingerOnAtEntry = true;
+      await Get.toNamed(Routes.PAYMENT);
     } finally {
       _fingerprintNavigationInProgress = false;
       if (Get.currentRoute == Routes.PRODUCT) {
         _isFingerOn = false;
-        timerService.startTimer();
         _fingerprintConnectionWorker ??=
             ever<FingerprintScannerConnectionStatus>(
           fingerprintScannerConnectionService.connectionStatus,
@@ -189,6 +185,7 @@ class ProductPageController extends GetxController {
       ResolutionPreset.medium,
       enableAudio: false,
     );
+    _cameraControllerCreated = true;
 
     try {
       await _cameraController.initialize();
@@ -481,31 +478,24 @@ class ProductPageController extends GetxController {
       return;
     }
 
-    timerService.stopTimer();
+    checkout.prepareFaceSignPayment(
+      methodId: selectedPaymentMethod.value!.id,
+      faceOtp: faceSignService.otp.value,
+      pinAuthURL: user!.paymentMethods.paymentPinAuthURL,
+    );
 
     if (faceSignService.otp.value != null) {
-      Get.toNamed(Routes.PAYMENT_PENDING, arguments: {
-        'type': PaymentType.faceSign,
-        'transactionId': transactionId.value,
-        'productItems': productItems,
-        'paymentMethodId': selectedPaymentMethod.value!.id,
-        'otp': faceSignService.otp.value,
-      });
+      Get.toNamed(Routes.PAYMENT_PENDING);
     } else {
-      Get.toNamed(Routes.PIN, arguments: {
-        'pinPageType': PinPageType.facesign,
-        'type': PaymentType.faceSign,
-        'transactionId': transactionId.value,
-        'productItems': productItems,
-        'paymentPinAuthURL': user!.paymentMethods.paymentPinAuthURL,
-        'paymentMethodId': selectedPaymentMethod.value!.id,
-        'fingerOnAtEntry': _isFingerOn,
-      });
+      checkout.fingerOnAtEntry = _isFingerOn;
+      Get.toNamed(
+        Routes.PIN,
+        arguments: {'pinPageType': PinPageType.facesign},
+      );
     }
   }
 
   Future<void> restartFaceDetection() async {
-    timerService.resetTimer();
     faceDetectionStatus.value = FaceDetectionStatus.searching;
     user = null;
     selectedPaymentMethod.value = null;
@@ -514,22 +504,10 @@ class ProductPageController extends GetxController {
 
   Future<void> generateTransactionId() async {
     try {
-      transactionId.value = await transactionService.generateTransactionId();
+      checkout.setTransactionId(
+        await transactionService.generateTransactionId(),
+      );
       unawaited(_navigateToFingerprintPaymentIfPossible());
-    } on UnknownException catch (e) {
-      DPAlertModal.open(e.message);
-    }
-  }
-
-  void deleteTransactionId({required String transactionId}) async {
-    try {
-      this.transactionId.value = null;
-    } on DeletingTransactionIfNotFoundException catch (e) {
-      debugPrint('DeletingTransactionIfNotFoundException: ${e.message}');
-      return;
-    } on NoTransactionIdFoundException catch (e) {
-      DPAlertModal.open(e.message);
-      return;
     } on UnknownException catch (e) {
       DPAlertModal.open(e.message);
     }
@@ -541,7 +519,7 @@ class ProductPageController extends GetxController {
       return;
     }
 
-    dpToken = barcode;
+    checkout.setDpToken(barcode);
     stopFaceDetection();
     payQR();
   }
@@ -553,13 +531,8 @@ class ProductPageController extends GetxController {
     }
 
     stopFaceDetection();
-    timerService.stopTimer();
-    Get.toNamed(Routes.PAYMENT_PENDING, arguments: {
-      'type': PaymentType.qr,
-      'transactionId': transactionId.value,
-      'productItems': productItems,
-      'dpToken': dpToken,
-    });
+    checkout.prepareQrPayment();
+    Get.toNamed(Routes.PAYMENT_PENDING);
   }
 
   void qrPayment() {
@@ -568,18 +541,11 @@ class ProductPageController extends GetxController {
       return;
     }
     stopFaceDetection();
-    timerService.stopTimer();
-    Get.toNamed(
-      Routes.PAYMENT,
-      arguments: {
-        'transactionId': transactionId.value,
-        'productItems': productItems,
-      },
-    );
+    checkout.fingerOnAtEntry = false;
+    Get.toNamed(Routes.PAYMENT);
   }
 
   Future<Product?> getProduct({required String barcode}) async {
-    timerService.resetTimer();
     try {
       Product data = await kioskService.getProduct(barcode: barcode);
       addOrUpdateProductItem(data);
@@ -595,109 +561,35 @@ class ProductPageController extends GetxController {
   }
 
   void addOrUpdateProductItem(Product product) {
-    int index = productItems.indexWhere((item) => item.id == product.id);
-    if (index != -1) {
-      ProductItem updatedItem = ProductItem(
-        id: product.id,
-        name: product.name,
-        price: product.price,
-        amount: productItems[index].amount + 1,
-      );
-      productItems[index] = updatedItem;
-    } else {
-      productItems.add(ProductItem(
-        id: product.id,
-        name: product.name,
-        price: product.price,
-        amount: 1,
-      ));
-    }
-    timerService.resetTimer();
+    checkout.addOrUpdateProductItem(product);
     unawaited(_navigateToFingerprintPaymentIfPossible());
   }
 
   void checkAndNavigateBack() {
     if (productItems.isEmpty) {
-      if (transactionId.value != null) {
-        deleteTransactionId(transactionId: transactionId.value!);
-      }
+      checkout.clear();
       Get.offAllNamed(Routes.ONBOARDING);
     }
   }
 
   void decreaseProductItemAmount(String id) {
-    int index = productItems.indexWhere((item) => item.id == id);
-    if (index != -1) {
-      if (productItems[index].amount > 1) {
-        ProductItem updatedItem = ProductItem(
-          id: productItems[index].id,
-          name: productItems[index].name,
-          price: productItems[index].price,
-          amount: productItems[index].amount - 1,
-        );
-        productItems[index] = updatedItem;
-      } else {
-        productItems.removeAt(index);
-      }
-      checkAndNavigateBack();
-    }
-    timerService.resetTimer();
+    checkout.decreaseProductItemAmount(id);
+    checkAndNavigateBack();
   }
 
   void increaseProductItemAmount(String id) {
-    int index = productItems.indexWhere((item) => item.id == id);
-    if (index != -1) {
-      ProductItem updatedItem = ProductItem(
-        id: productItems[index].id,
-        name: productItems[index].name,
-        price: productItems[index].price,
-        amount: productItems[index].amount + 1,
-      );
-      productItems[index] = updatedItem;
-      checkAndNavigateBack();
-    }
-    timerService.resetTimer();
+    checkout.increaseProductItemAmount(id);
+    checkAndNavigateBack();
   }
 
   void clearProductItems() {
-    productItems.clear();
+    checkout.clearProductItems();
     checkAndNavigateBack();
-    timerService.resetTimer();
   }
 
   void updateSelectedPaymentMethod(Method newMethod) {
     selectedPaymentMethod.value = newMethod;
-    timerService.resetTimer();
   }
 
-  String getLogoImagePath(String cardCode) {
-    const url = 'assets/images/cards/';
-    final companyCodeToImagePath = {
-      'BC': 'BC.svg',
-      'Kb': 'Kb.svg',
-      'Hana': 'Hana.svg',
-      'Samsung': 'Samsung.svg',
-      'Shinhan': 'Shinhan.svg',
-      'Hyundai': 'Hyundai.svg',
-      'Lotte': 'Lotte.svg',
-      'Citi': 'Citi.svg',
-      'NH': 'NH.svg',
-      'Suhyup': 'Suhyup.svg',
-      'NACUFOK': 'Shinhyup.svg',
-      'Woori': 'Woori.svg',
-      'KJB': 'KJB.svg',
-      'VISA': 'VISA.svg',
-      'Mastercard': 'Mastercard.svg',
-      'Post': 'Post.svg',
-      'MG': 'MG.svg',
-      'KDB': 'KDB.svg',
-      'Kakaobank': 'Kakaobank.svg',
-      'Kbank': 'Kbank.svg',
-      'AMEX': 'AMEX.svg',
-      'Unionpay': 'Unionpay.svg',
-      'Tossbank': 'Tossbank.svg',
-      'Naverpay': 'Naverpay.svg',
-    };
-    return url + (companyCodeToImagePath[cardCode] ?? 'Unknown.svg');
-  }
+  String getLogoImagePath(String cardCode) => getCardLogoImagePath(cardCode);
 }
