@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:dimipay_kiosk/app/core/utils/ios_console_logger.dart';
 import 'package:dimipay_kiosk/app/services/fingerprint/scanner/nus_messages.dart';
 
 class NusParser {
@@ -26,6 +27,10 @@ class NusParser {
       final NusInMessage? message = _parsePacket(
         packetType: packetType,
         payload: payload,
+      );
+      IosConsoleLogger.info(
+        "parse",
+        '$message',
       );
       if (message != null) {
         out.add(message);
@@ -84,14 +89,14 @@ class NusParser {
   }
 
   NusInMessage? _parseImageHeader(Uint8List payload) {
-    if (payload.length != 5) {
+    if (payload.length != 4) {
       return null;
     }
 
     return NusImageHeaderMessage(
       width: _le16FromPayload(payload, 0),
       height: _le16FromPayload(payload, 2),
-      bpp: payload[4] & 0xFF,
+      bpp: 1
     );
   }
 
