@@ -1,4 +1,6 @@
 import 'package:dimipay_kiosk/app/core/middleware/login.dart';
+import 'package:dimipay_kiosk/app/pages/firmware_update/binding.dart';
+import 'package:dimipay_kiosk/app/pages/firmware_update/page.dart';
 import 'package:dimipay_kiosk/app/pages/payment/paymeent_pending/binding.dart';
 import 'package:dimipay_kiosk/app/pages/payment/paymeent_pending/page.dart';
 import 'package:dimipay_kiosk/app/pages/payment/payment_failed/page.dart';
@@ -84,6 +86,13 @@ class AppPages {
       middlewares: [
         LoginMiddleware(),
       ],
+    ),
+    GetPage(
+      name: Routes.FIRMWARE_UPDATE,
+      page: () => const FirmwareUpdatePage(),
+      binding: FirmwareUpdatePageBinding(),
+      transition: Transition.cupertino,
+      gestureWidth: (_) => 0,
     ),
     GetPage(
       name: Routes.PAYMENT_FAILED,

@@ -44,10 +44,14 @@ class PinPageBase extends GetView<PinPageController> {
           children: [
             const Spacer(),
             Obx(() {
+              // pinPageType 은 Rx 가 아니라서 && 로 묶으면 facesign 이 아닐 때
+              // 단락 평가로 Rx 를 한 번도 읽지 않는다. 그러면 Obx 가 구독을
+              // 하나도 못 걸어 "improper use of a GetX" 로 죽는다.
+              final FingerprintProgressState progressState =
+                  controller.fingerprintProgressState.value;
               final bool showFingerprintStatus =
                   controller.pinPageType == PinPageType.facesign &&
-                      controller.fingerprintProgressState.value !=
-                          FingerprintProgressState.idle;
+                      progressState != FingerprintProgressState.idle;
               return Column(
                 children: [
                   Text(

@@ -95,6 +95,10 @@ abstract class IdlePolicies {
     // [의도적] 직원이 실패 원인을 확인할 때까지 유지한다.
     // 탈출구는 payment_failed/page.dart 의 수동 탭뿐이다.
     Routes.PAYMENT_FAILED: IdlePolicy.off(),
+
+    // [의도적] 펌웨어 전송/재부팅 대기는 분 단위가 될 수 있다. 끝나면
+    // FingerprintFirmwareUpdateService 가 직접 온보딩으로 되돌린다.
+    Routes.FIRMWARE_UPDATE: IdlePolicy.off(),
   };
 
   static const IdlePolicy _fallback = IdlePolicy.off();

@@ -61,6 +61,12 @@ class NusParser {
         return payload.length == 1
             ? NusErrorMessage(code: payload[0] & 0xFF)
             : null;
+      case NusPacketType.updateStatus:
+        return _parseUpdateStatus(payload);
+      case NusPacketType.bleDeviceId:
+        return NusDeviceIdMessage(deviceId: _parseAscii(payload));
+      case NusPacketType.version:
+        return NusVersionMessage(version: _parseAscii(payload));
       default:
         return null;
     }
@@ -86,6 +92,26 @@ class NusParser {
       default:
         return null;
     }
+  }
+
+  NusInMessage? _parseUpdateStatus(Uint8List payload) {
+    if (payload.length != 5) {
+      return null;
+    }
+
+    return NusUpdateStatusMessage(
+      status: payload[0] & 0xFF,
+      offset: (payload[1] & 0xFF) |
+          ((payload[2] & 0xFF) << 8) |
+          ((payload[3] & 0xFF) << 16) |
+          ((payload[4] & 0xFF) << 24),
+    );
+  }
+
+  String _parseAscii(Uint8List payload) {
+    final int end = payload.indexOf(0x00);
+    final Uint8List bytes = end < 0 ? payload : payload.sublist(0, end);
+    return String.fromCharCodes(bytes).trim();
   }
 
   NusInMessage? _parseImageHeader(Uint8List payload) {

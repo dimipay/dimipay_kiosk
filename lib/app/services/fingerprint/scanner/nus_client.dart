@@ -50,7 +50,20 @@ class NusClient {
   Stream<NusErrorMessage> get errorStream => _errorController.stream;
   Stream<FingerprintFrame> get frameStream => _frameController.stream;
 
+  Stream<NusUpdateStatusMessage> get updateStatusStream =>
+      _messageController.stream
+          .where((NusInMessage message) => message is NusUpdateStatusMessage)
+          .cast<NusUpdateStatusMessage>();
+
   BluetoothDevice? get device => _device;
+
+  /// Largest ATT payload a single write can carry. The 3-byte ATT header is
+  /// not part of the value, so it is subtracted from the negotiated MTU.
+  int get maxWriteLength {
+    final int mtu = _device?.mtuNow ?? 23;
+    final int payload = mtu - 3;
+    return payload < 20 ? 20 : payload;
+  }
 
   bool get isConnected => _device?.isConnected == true;
 
@@ -177,6 +190,88 @@ class NusClient {
     IosConsoleLogger.info(_logTag, 'requestReset');
     _frameAssembler.reset();
     await _writeCommand(NusCommandCode.reset);
+  }
+
+  /// Asks the sensor for the firmware version it is running (`09 0A`) and
+  /// waits for the matching `BT_PACKET_VERSION` notification.
+  Future<String> requestFirmwareVersion({
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    final Future<String> version = _messageController.stream
+        .where((NusInMessage message) => message is NusVersionMessage)
+        .cast<NusVersionMessage>()
+        .map((NusVersionMessage message) => message.version)
+        .first
+        .timeout(timeout);
+
+    await _writeCommand(NusCommandCode.versionGet);
+    final String value = await version;
+    IosConsoleLogger.info(_logTag, 'requestFirmwareVersion version=$value');
+    return value;
+  }
+
+  /// settings 에 저장된 BLE device ID 를 조회한다 (`07 0A`).
+  Future<String> requestBleName({
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    final Future<String> deviceId = _nextDeviceId(timeout);
+    await _writeCommand(NusCommandCode.bleNameGet);
+    final String value = await deviceId;
+    IosConsoleLogger.info(_logTag, 'requestBleName deviceId=$value');
+    return value;
+  }
+
+  /// BLE device ID 를 settings 에 저장하고 광고 이름을 바꾼다
+  /// (`08 0A <ascii>`). 센서가 저장된 값을 그대로 돌려준다.
+  Future<String> setBleName(
+    String deviceId, {
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    if (!NusProtocol.isValidDeviceId(deviceId)) {
+      throw ArgumentError.value(
+        deviceId,
+        'deviceId',
+        'device ID 는 1~${NusProtocol.maxDeviceIdLength} 바이트의 출력 가능한 ASCII 여야 합니다',
+      );
+    }
+
+    final Future<String> saved = _nextDeviceId(timeout);
+    await _writeBytes(
+      NusProtocol.commandWithPayload(
+        NusCommandCode.bleNameSet,
+        deviceId.codeUnits,
+      ),
+    );
+    final String value = await saved;
+    IosConsoleLogger.info(_logTag, 'setBleName deviceId=$value');
+    return value;
+  }
+
+  Future<String> _nextDeviceId(Duration timeout) {
+    return _messageController.stream
+        .where((NusInMessage message) => message is NusDeviceIdMessage)
+        .cast<NusDeviceIdMessage>()
+        .map((NusDeviceIdMessage message) => message.deviceId)
+        .first
+        .timeout(timeout);
+  }
+
+  /// Puts the sensor into DFU mode (`06 0A`). The image itself is then sent
+  /// with [writeUpdateFrame].
+  Future<void> requestUpdateMode() async {
+    IosConsoleLogger.info(_logTag, 'requestUpdateMode');
+    await _writeCommand(NusCommandCode.update);
+  }
+
+  Future<void> writeUpdateFrame(Uint8List frame) => _writeBytes(frame);
+
+  Future<void> _writeBytes(Uint8List payload) async {
+    final BluetoothCharacteristic? rx = _rxWriteCharacteristic;
+    if (rx == null) {
+      throw StateError('RX write characteristic is not initialized');
+    }
+
+    await rx.write(payload, withoutResponse: false);
   }
 
   Future<void> pairIfNeeded() async {
