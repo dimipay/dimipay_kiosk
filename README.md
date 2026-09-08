@@ -69,10 +69,3 @@ flutter run
 | Script | Description |
 | --- | --- |
 | `flutter test` | 전체 테스트를 실행합니다. |
-
-## Credits
-
-Thanks to all teammates of Dimipay.
-
-- Email: hayward_kim@dimigo.hs.kr
-- Phone: +821097063115
