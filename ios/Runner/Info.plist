@@ -30,6 +30,11 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
     <string>이 앱은 얼굴 인식 기능을 위해 카메라를 사용합니다.</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>
