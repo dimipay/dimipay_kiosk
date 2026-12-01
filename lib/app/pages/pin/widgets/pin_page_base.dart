@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:dimipay_design_kit/dimipay_design_kit.dart';
 import 'package:dimipay_kiosk/app/pages/pin/controller.dart';
+import 'package:dimipay_kiosk/app/services/fingerprint/progress_state.dart';
 import 'package:dimipay_kiosk/app/pages/pin/widgets/pin_pad.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -42,17 +43,37 @@ class PinPageBase extends GetView<PinPageController> {
         child: Column(
           children: [
             const Spacer(),
-            Text(
-              headerText,
-              style: textTheme.title.copyWith(color: colorTheme.grayscale1000),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              subText,
-              style: textTheme.header2.copyWith(color: colorTheme.grayscale700),
-              textAlign: TextAlign.center,
-            ),
+            Obx(() {
+              // pinPageType 은 Rx 가 아니라서 && 로 묶으면 facesign 이 아닐 때
+              // 단락 평가로 Rx 를 한 번도 읽지 않는다. 그러면 Obx 가 구독을
+              // 하나도 못 걸어 "improper use of a GetX" 로 죽는다.
+              final FingerprintProgressState progressState =
+                  controller.fingerprintProgressState.value;
+              final bool showFingerprintStatus =
+                  controller.pinPageType == PinPageType.facesign &&
+                      progressState != FingerprintProgressState.idle;
+              return Column(
+                children: [
+                  Text(
+                    showFingerprintStatus
+                        ? controller.fingerprintTitle
+                        : headerText,
+                    style: textTheme.title
+                        .copyWith(color: colorTheme.grayscale1000),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    showFingerprintStatus
+                        ? controller.fingerprintSubtitle
+                        : subText,
+                    style: textTheme.header2
+                        .copyWith(color: colorTheme.grayscale700),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              );
+            }),
             const SizedBox(height: 120),
             Obx(
               () => Row(

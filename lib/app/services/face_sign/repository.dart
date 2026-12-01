@@ -1,7 +1,10 @@
+import 'dart:developer';
+
 import 'package:dimipay_kiosk/app/core/utils/errors.dart';
 import 'package:dimipay_kiosk/app/provider/api_interface.dart';
 import 'package:dimipay_kiosk/app/services/face_sign/model.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:get/instance_manager.dart';
 import 'dart:typed_data';
 
@@ -30,7 +33,10 @@ class FaceSignRepository {
             },
           ),
           options: Options(headers: {'Transaction-ID': transactionId}));
-
+      debugPrint(response.data.toString());
+      if (response.data["foundUsers"].length == 0) {
+        throw NoMatchedUserException(message: "매칭된 유저가 없습니다.");
+      }
       return User.fromJson(response.data["foundUsers"][0]);
     } on DioException catch (e) {
       if (e.response?.data['code'] == 'ERR_NO_MATCHED_USER') {

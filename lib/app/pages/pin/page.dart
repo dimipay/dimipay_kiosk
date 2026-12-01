@@ -45,8 +45,8 @@ class FaceSignPinPage extends GetView<PinPageController> {
   @override
   Widget build(BuildContext context) {
     return PinPageBase(
-      headerText: '결제 비밀번호 입력',
-      subText: '안전한 결제를 위해 결제 비밀번호를 입력해주세요.',
+      headerText: '본인인증',
+      subText: '안전한 결제를 위해 결제 비밀번호를 입력하거나 지문을 인식시켜주세요.',
       onPinComplete: controller.payFaceSign,
       popBtnAvailable: true,
     );

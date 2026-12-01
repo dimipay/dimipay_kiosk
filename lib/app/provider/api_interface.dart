@@ -8,7 +8,13 @@ import 'encryptor.dart';
 import 'model/response.dart';
 
 abstract class ApiProvider {
-  final Dio dio = Dio();
+  final Dio dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 10),
+      receiveTimeout: const Duration(seconds: 20),
+      sendTimeout: const Duration(seconds: 20),
+    ),
+  );
 
   Future<DPHttpResponse> get(String path,
       {Map<String, dynamic>? queryParameters, Options? options}) async {

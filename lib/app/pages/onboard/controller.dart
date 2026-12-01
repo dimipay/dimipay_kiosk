@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:dimipay_kiosk/app/core/utils/errors.dart';
 import 'package:dimipay_kiosk/app/routes/routes.dart';
 import 'package:dimipay_kiosk/app/services/auth/service.dart';
+import 'package:dimipay_kiosk/app/services/checkout/session.dart';
+import 'package:dimipay_kiosk/app/services/fingerprint/scanner/connection_service.dart';
 import 'package:dimipay_kiosk/app/services/kiosk/model.dart';
 import 'package:dimipay_kiosk/app/services/kiosk/service.dart';
 import 'package:dimipay_kiosk/app/widgets/snackbar.dart';
@@ -11,9 +13,16 @@ import 'dart:io';
 class OnboardPageController extends GetxController {
   AuthService authService = Get.find<AuthService>();
   KioskService kioskService = Get.find<KioskService>();
+  CheckoutSession checkout = Get.find<CheckoutSession>();
+  FingerprintScannerConnectionService fingerprintScannerService =
+      Get.find<FingerprintScannerConnectionService>();
 
   final Rx<HealthStatus> healthAreaStatus =
       Rx<HealthStatus>(HealthStatus.loading());
+  final RxBool isFingerprintScanLoading = false.obs;
+  final RxString fingerprintConnectingRemoteId = ''.obs;
+  final RxList<FingerprintScannerDiscoveredDevice> fingerprintScanDevices =
+      <FingerprintScannerDiscoveredDevice>[].obs;
 
   Timer? _healthCheckTimer;
   static const Duration healthCheckInterval = Duration(minutes: 5);
@@ -26,6 +35,12 @@ class OnboardPageController extends GetxController {
   }
 
   @override
+  void onReady() {
+    super.onReady();
+    fingerprintScannerService.startBackgroundReconnect();
+  }
+
+  @override
   void onClose() {
     _healthCheckTimer?.cancel();
     super.onClose();
@@ -34,7 +49,8 @@ class OnboardPageController extends GetxController {
   Future<Product?> getProduct({required String input}) async {
     try {
       Product data = await kioskService.getProduct(barcode: input);
-      Get.offAllNamed(Routes.PRODUCT, arguments: data);
+      checkout.begin(firstProduct: data);
+      Get.offAllNamed(Routes.PRODUCT);
       return data;
     } on ProductNotFoundException catch (e) {
       DPAlertModal.open(e.message);
@@ -47,6 +63,11 @@ class OnboardPageController extends GetxController {
     return null;
   }
 
+  void startEmptyProductSession() {
+    checkout.begin();
+    Get.toNamed(Routes.PRODUCT);
+  }
+
   void _startPeriodicHealthCheck() {
     _healthCheckTimer = Timer.periodic(healthCheckInterval, (_) => getHealth());
   }
@@ -55,9 +76,7 @@ class OnboardPageController extends GetxController {
     try {
       await authService.logout();
       Get.offAllNamed(Routes.PIN);
-    } catch (e) {
-      print(e);
-    }
+    } catch (_) {}
   }
 
   Future<void> getHealth() async {
@@ -110,6 +129,55 @@ class OnboardPageController extends GetxController {
     } on UnknownException catch (e) {
       DPAlertModal.open(e.message);
       healthAreaStatus.value = HealthStatus.failed();
+    }
+  }
+
+  Future<void> refreshFingerprintSensorDevices() async {
+    if (isFingerprintScanLoading.value) {
+      return;
+    }
+
+    isFingerprintScanLoading.value = true;
+    fingerprintScanDevices.clear();
+    try {
+      final List<FingerprintScannerDiscoveredDevice> devices =
+          await fingerprintScannerService.scanSensors(
+        onDevicesUpdated: (List<FingerprintScannerDiscoveredDevice> devices) {
+          fingerprintScanDevices.assignAll(devices);
+        },
+      );
+      fingerprintScanDevices.assignAll(devices);
+    } catch (e) {
+      fingerprintScanDevices.clear();
+      if (e is StateError && e.message == 'BLUETOOTH_OFF') {
+        DPAlertModal.open('블루투스가 꺼져 있습니다. 블루투스를 켜주세요.');
+      } else if (e is StateError && e.message == 'BLUETOOTH_UNAUTHORIZED') {
+        DPAlertModal.open('블루투스 권한이 없습니다. iOS 설정에서 앱 블루투스 권한을 허용해주세요.');
+      } else if (e is StateError && e.message == 'BLUETOOTH_UNAVAILABLE') {
+        DPAlertModal.open('이 기기에서는 블루투스를 사용할 수 없습니다.');
+      } else if (e is StateError && e.message == 'BLUETOOTH_NOT_READY') {
+        DPAlertModal.open('블루투스 초기화 중입니다. 잠시 후 다시 시도해주세요.');
+      } else {
+        DPAlertModal.open('지문 센서 검색에 실패했습니다. 잠시 후 다시 시도해주세요.');
+      }
+    } finally {
+      isFingerprintScanLoading.value = false;
+    }
+  }
+
+  Future<bool> connectFingerprintSensor(
+    FingerprintScannerDiscoveredDevice device,
+  ) async {
+    fingerprintConnectingRemoteId.value = device.remoteId;
+    try {
+      final bool connected =
+          await fingerprintScannerService.connectToDiscoveredDevice(device);
+      if (!connected) {
+        DPAlertModal.open('지문 센서 연결에 실패했습니다.');
+      }
+      return connected;
+    } finally {
+      fingerprintConnectingRemoteId.value = '';
     }
   }
 

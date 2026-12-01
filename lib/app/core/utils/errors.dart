@@ -147,3 +147,15 @@ class TryLimitExceededException implements Exception {
 
   TryLimitExceededException({this.message = ''});
 }
+
+class NoMatchedFingerprintUserException implements Exception {
+  final String message;
+
+  NoMatchedFingerprintUserException({this.message = ''});
+}
+
+class InvalidFingerprintOtpException implements Exception {
+  final String message;
+
+  InvalidFingerprintOtpException({this.message = ''});
+}

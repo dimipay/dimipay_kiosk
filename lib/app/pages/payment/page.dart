@@ -6,6 +6,7 @@ import 'package:dimipay_design_kit/interfaces/dimipay_colors.dart';
 import 'package:dimipay_design_kit/interfaces/dimipay_typography.dart';
 import 'package:dimipay_kiosk/app/widgets/button.dart';
 import 'package:dimipay_kiosk/app/pages/payment/controller.dart';
+import 'package:dimipay_kiosk/app/services/idle/service.dart';
 
 class PaymentPage extends GetView<PaymentPageController> {
   const PaymentPage({super.key});
@@ -16,7 +17,9 @@ class PaymentPage extends GetView<PaymentPageController> {
     final textTheme = Theme.of(context).extension<DPTypography>()!;
     return BarcodeScanner(
       onKey: (input) {
-        if (input.startsWith('-DP') || input.startsWith('688000') || input.startsWith('6T9SS8FGW')) {
+        if (input.startsWith('-DP') ||
+            input.startsWith('688000') ||
+            input.startsWith('6T9SS8FGW')) {
           controller.setDPToken(barcode: input);
         }
       },
@@ -45,23 +48,26 @@ class PaymentPage extends GetView<PaymentPageController> {
   }
 
   Widget _buildInstructions(DPTypography textTheme, DPColors colorTheme) {
-    return Column(
-      children: [
-        Text(
-          '디미페이 앱의 결제 QR를 스캔해주세요.',
-          style: textTheme.title.copyWith(color: colorTheme.grayscale1000),
-        ),
-        const SizedBox(height: 48),
-        Text(
-          '상품 스캔 창에서 결제 QR를 바로 스캔하면\n빠르게 결제를 완료할 수 있습니다.',
-          style: textTheme.header1.copyWith(color: colorTheme.grayscale600),
-          textAlign: TextAlign.center,
-        ),
-      ],
-    );
+    return Obx(() {
+      return Column(
+        children: [
+          Text(
+            controller.fingerprintTitle,
+            style: textTheme.title.copyWith(color: colorTheme.grayscale1000),
+          ),
+          const SizedBox(height: 48),
+          Text(
+            controller.fingerprintSubtitle,
+            style: textTheme.header1.copyWith(color: colorTheme.grayscale600),
+            textAlign: TextAlign.center,
+          ),
+        ],
+      );
+    });
   }
 
   Widget _buildProgressBar(DPColors colorTheme) {
+    final IdleService idle = Get.find<IdleService>();
     return Stack(
       children: [
         Container(
@@ -72,17 +78,15 @@ class PaymentPage extends GetView<PaymentPageController> {
             borderRadius: BorderRadius.circular(8),
           ),
         ),
-        Obx(() => TweenAnimationBuilder<double>(
-              duration: const Duration(milliseconds: 100),
-              tween: Tween<double>(
-                  begin: 420, end: 420 * controller.progress.value),
-              builder: (context, value, child) => Container(
-                width: max(0, value),
-                height: 8,
-                decoration: BoxDecoration(
-                  color: colorTheme.grayscale900.withOpacity(0.3),
-                  borderRadius: BorderRadius.circular(8),
-                ),
+        // hold() 로 얼려 있는 동안에는 progress 가 멈추므로 바도 멈춘다.
+        Obx(() => AnimatedContainer(
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.linear,
+              width: max(0, 420 * idle.progress.value),
+              height: 8,
+              decoration: BoxDecoration(
+                color: colorTheme.grayscale900.withOpacity(0.3),
+                borderRadius: BorderRadius.circular(8),
               ),
             )),
       ],
@@ -90,8 +94,9 @@ class PaymentPage extends GetView<PaymentPageController> {
   }
 
   Widget _buildRemainingTime(DPTypography textTheme, DPColors colorTheme) {
+    final IdleService idle = Get.find<IdleService>();
     return Obx(() => Text(
-          '${controller.remainingTime.value}초',
+          '${idle.remainingSeconds.value}초',
           style: textTheme.header1.copyWith(color: colorTheme.grayscale600),
         ));
   }

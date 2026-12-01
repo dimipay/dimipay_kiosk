@@ -1,7 +1,11 @@
 import 'package:dimipay_kiosk/app/core/middleware/login.dart';
+import 'package:dimipay_kiosk/app/pages/firmware_update/binding.dart';
+import 'package:dimipay_kiosk/app/pages/firmware_update/page.dart';
 import 'package:dimipay_kiosk/app/pages/payment/paymeent_pending/binding.dart';
 import 'package:dimipay_kiosk/app/pages/payment/paymeent_pending/page.dart';
 import 'package:dimipay_kiosk/app/pages/payment/payment_failed/page.dart';
+import 'package:dimipay_kiosk/app/pages/payment/payment_select/binding.dart';
+import 'package:dimipay_kiosk/app/pages/payment/payment_select/page.dart';
 import 'package:dimipay_kiosk/app/pages/payment/payment_success/binding.dart';
 import 'package:dimipay_kiosk/app/pages/payment/payment_success/page.dart';
 import 'package:dimipay_kiosk/app/pages/test/page.dart';
@@ -56,6 +60,15 @@ class AppPages {
       ],
     ),
     GetPage(
+      name: Routes.PAYMENT_SELECT,
+      page: () => const PaymentSelectPage(),
+      binding: PaymentSelectPageBinding(),
+      transition: Transition.cupertino,
+      middlewares: [
+        LoginMiddleware(),
+      ],
+    ),
+    GetPage(
       name: Routes.PAYMENT_PENDING,
       page: () => const PaymentPendingPage(),
       binding: PaymentPendingPageBinding(),
@@ -73,6 +86,13 @@ class AppPages {
       middlewares: [
         LoginMiddleware(),
       ],
+    ),
+    GetPage(
+      name: Routes.FIRMWARE_UPDATE,
+      page: () => const FirmwareUpdatePage(),
+      binding: FirmwareUpdatePageBinding(),
+      transition: Transition.cupertino,
+      gestureWidth: (_) => 0,
     ),
     GetPage(
       name: Routes.PAYMENT_FAILED,
